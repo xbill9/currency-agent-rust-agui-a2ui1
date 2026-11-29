@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Currency Intellect — Multi-Agent Conversion Workspace</title>
+    <title>Currency Intellect — A2UI 1.0 Workspace</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
@@ -82,21 +82,14 @@
                 </button>
                 <div class="collapsible-content hidden" id="config-content">
                     <div class="form-group">
-                        <label for="agent-url">Agent Endpoint URL</label>
-                        <input type="text" id="agent-url" placeholder="http://localhost:10000">
+                        <label for="agent-url">Agent URL (AG-UI)</label>
+                        <input type="text" id="agent-url" placeholder="/agent">
                     </div>
-                    <div class="form-group">
-                        <label for="mcp-url">MCP Server URL</label>
-                        <input type="text" id="mcp-url" placeholder="http://localhost:8080/mcp">
-                    </div>
+                    <p class="config-hint">"/agent" goes through the Vite proxy to localhost:10000. Paste a Cloud Run agent URL to use that instead.</p>
                     <div class="server-status-list">
                         <div class="status-item">
-                            <span class="status-dot green" id="status-agent-dot"></span>
-                            <span class="status-label">ADK Agent Server</span>
-                        </div>
-                        <div class="status-item">
-                            <span class="status-dot green" id="status-mcp-dot"></span>
-                            <span class="status-label">FastMCP Server</span>
+                            <span class="status-dot" id="status-agent-dot"></span>
+                            <span class="status-label" id="status-agent-label">Rust agent: checking…</span>
                         </div>
                     </div>
                 </div>
@@ -125,16 +118,16 @@
                     <div class="welcome-screen" id="welcome-screen">
                         <div class="welcome-icon">🤖</div>
                         <h1>Welcome to Currency Intellect</h1>
-                        <p>Ask me to handle currency conversions, fetch exchange rates, or compare historical data. Powered by Gemini 2.5 and Frankfurter API.</p>
+                        <p>Ask for conversions, rates or trends. The Rust agent answers with A2UI 1.0 views, using ECB rates from the Frankfurter API.</p>
                         
                         <div class="suggestions-grid">
                             <button class="suggestion-card" data-query="How many EUR is 250 USD?">
                                 <h4>Convert USD to EUR</h4>
                                 <p>"How many EUR is 250 USD?"</p>
                             </button>
-                            <button class="suggestion-card" data-query="Compare the exchange rate between JPY and GBP.">
-                                <h4>Compare JPY & GBP</h4>
-                                <p>"Compare the exchange rate between JPY and GBP."</p>
+                            <button class="suggestion-card" data-query="Show the USD to JPY trend over the last 30 days">
+                                <h4>USD to JPY trend</h4>
+                                <p>"Show the USD to JPY trend over the last 30 days"</p>
                             </button>
                             <button class="suggestion-card" data-query="What is the exchange rate from CAD to USD today?">
                                 <h4>CAD to USD Rate</h4>
@@ -151,22 +144,11 @@
                             <h3 style="font-size: 1.1rem; font-weight: 600; color: #fff; margin-bottom: 8px; display: flex; align-items: center; justify-content: center; gap: 8px;">
                                 <span>🎨</span> A2UI Demo Sandbox
                             </h3>
-                            <p style="font-size: 0.85rem; color: hsl(var(--text-muted)); margin-bottom: 16px; max-width: 500px; margin-left: auto; margin-right: auto;">
-                                Click below to instantly render beautiful A2UI interface cards and tables right inside the chat window.
-                            </p>
-                            <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
-                                <button id="demo-card-btn" class="btn-secondary btn-sm" type="button" style="padding: 10px 16px; border-radius: 8px; font-weight: 500; font-family: var(--font-outfit);">
-                                    Demo 1: A2UI Conversion Card
-                                </button>
-                                <button id="demo-table-btn" class="btn-secondary btn-sm" type="button" style="padding: 10px 16px; border-radius: 8px; font-weight: 500; font-family: var(--font-outfit);">
-                                    Demo 2: A2UI Rates Table
-                                </button>
-                                <button id="demo-chart-btn" class="btn-secondary btn-sm" type="button" style="padding: 10px 16px; border-radius: 8px; font-weight: 500; font-family: var(--font-outfit);">
-                                    Demo 3: Historical Trends
-                                </button>
-                                <button id="demo-wallet-btn" class="btn-secondary btn-sm" type="button" style="padding: 10px 16px; border-radius: 8px; font-weight: 500; font-family: var(--font-outfit);">
-                                    Demo 4: Multi-Currency Wallet
-                                </button>
+                            <p class="sandbox-copy">Replays replies captured from the agent, rendered by the official A2UI 1.0 Lit renderer. No API key needed.</p>
+                            <div class="demo-buttons">
+                                <button data-demo="card" class="btn-secondary btn-sm demo-btn" type="button">Demo 1: Rate card</button>
+                                <button data-demo="chart" class="btn-secondary btn-sm demo-btn" type="button">Demo 2: 7-day trend chart</button>
+                                <button data-demo="compare" class="btn-secondary btn-sm demo-btn" type="button">Demo 3: Compare three currencies</button>
                             </div>
                         </div>
                     </div>

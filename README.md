@@ -36,7 +36,7 @@ Not ported: the streaming parser, the decompiler, Direct JSON and the experiment
 | How much is 250 USD in EUR? (follow-up turn) | React UI | `RateCard`: 250.00 USD = 224.68 EUR |
 | Convert 1500 CAD to USD | A2A `message/send` | `RateCard`: 1,500.00 CAD = 1,053.76 USD |
 
-The vanilla `frontend/` was not migrated or tested against 1.0 messages.
+- **Vanilla UI** (`frontend/frontend/`). Calls the agent over AG-UI and renders each block with the official Lit renderer: `@a2ui/lit` 0.16.0 `<a2ui-surface>`, the v1.0 Basic catalog from `@a2ui/web_core` 0.16.1, and `BarChart`/`LineChart` ported to Lit in `a2ui/charts.ts`.
 
 ## Overview
 
@@ -69,7 +69,7 @@ graph TD
 
     %% Nodes
     Browser["User Web Browser<br/>(Currency Intellect Frontend)"]:::client
-    A2UIEngine["A2UI Rendering Engine<br/>(renderA2UI in app.ts)"]:::ui
+    A2UIEngine["A2UI 1.0 Renderer<br/>(@a2ui/lit or @a2ui/react)"]:::ui
     AgentServer["Rust A2A Agent Server<br/>(src/main.rs)"]:::agent
     A2UISchema["A2UI Schema Manager<br/>(SYSTEM_INSTRUCTION in src/main.rs)"]:::ui
     Gemini["Google Gemini API<br/>(gemini-2.5-flash)"]:::llm
@@ -116,8 +116,8 @@ Our project provides two distinct user interfaces for interacting with the Curre
 
 1. **Vanilla TS Frontend (A2UI Dashboard):**
    * Located at `frontend/frontend/`.
-   * A premium glassmorphic dashboard that natively parses and renders **A2UI** component JSON blocks (Cards, Tables, and Charts) from `<a2ui-json>` elements.
-   * Runs on port `4173`.
+   * Dark dashboard that sends chat over AG-UI to the agent and renders the `<a2ui-json>` A2UI 1.0 blocks with `@a2ui/lit`.
+   * Runs on port `4173`. `/agent` is proxied to `localhost:10000` (set `AGENT_URL` to change it); the Server Config panel takes a remote agent URL, which the agent allows through CORS.
 2. **React Frontend (CopilotKit Companion):**
    * Located at `frontend-react/`.
    * A high-fidelity Next.js application equipped with Tailwind CSS and CopilotKit for interactive, copilot-driven chat features.
@@ -127,15 +127,13 @@ Our project provides two distinct user interfaces for interacting with the Curre
 
 ## 🛠️ Interactive A2UI Demo Sandbox
 
-We built an **A2UI Demo Sandbox** inside the Vanilla TS frontend. You can experience the premium glassmorphic A2UI elements render live **without** requiring active Google GenAI API keys or running any background servers.
+The vanilla UI has an **A2UI Demo Sandbox**: three replies captured from the agent on 2026-11-29 (`frontend/frontend/a2ui/demos.ts`), replayed through the same 1.0 renderer. No API key or agent is needed.
 
 To launch the sandbox:
 1. **Install dependencies:** `make frontend-install`
 2. **Build and preview:** `make frontend`
 3. **Open browser:** Navigate to `http://localhost:4173`
-4. Click **Demo 1: A2UI Conversion Card** or **Demo 2: A2UI Rates Table** on the welcome screen to view pre-loaded, live mockup renderings.
-
-See [a2ui_mockup_demo.md](a2ui_mockup_demo.md) for full details on sandbox integration and components.
+4. Click **Demo 1: Rate card**, **Demo 2: 7-day trend chart** or **Demo 3: Compare three currencies**.
 
 ---
 

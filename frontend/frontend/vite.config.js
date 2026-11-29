@@ -1,21 +1,21 @@
 import { defineConfig } from 'vite';
-import { resolve } from 'path';
+
+// The Rust agent serves AG-UI on POST / (port 10000). The page calls /agent,
+// which both the dev server and `vite preview` forward there.
+const agentProxy = {
+  '/agent': {
+    target: process.env.AGENT_URL || 'http://localhost:10000',
+    changeOrigin: true,
+    rewrite: (path) => path.replace(/^\/agent/, '') || '/',
+  },
+};
 
 export default defineConfig({
   root: './',
   build: {
     outDir: '../dist',
     emptyOutDir: true,
-    rollupOptions: {
-      input: {
-        main: resolve(__dirname, 'index.html'),
-        course: resolve(__dirname, 'course.html'),
-      },
-    },
   },
-  server: {
-    proxy: {
-      '/api': 'http://localhost:8000',
-    },
-  },
+  server: { proxy: agentProxy },
+  preview: { proxy: agentProxy },
 });

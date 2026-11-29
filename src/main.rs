@@ -140,6 +140,9 @@ async fn main() {
         .route("/.well-known/agent-card.json", get(handle_agent_card))
         .route("/health", get(handle_health))
         .route("/", post(handle_rpc))
+        // Browsers call the agent directly from the vanilla UI when it is
+        // pointed at a remote URL; the endpoint is public, so any origin.
+        .layer(tower_http::cors::CorsLayer::permissive())
         .with_state(state);
 
     let port = std::env::var("PORT")
