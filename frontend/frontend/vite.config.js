@@ -17,5 +17,6 @@ export default defineConfig({
     emptyOutDir: true,
   },
   server: { proxy: agentProxy },
-  preview: { proxy: agentProxy },
+  // Cloud Run serves this under its own hostname.
+  preview: { proxy: agentProxy, allowedHosts: true },
 });
