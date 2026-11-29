@@ -1,5 +1,5 @@
 //! A2UI Express → A2UI 1.0 message compiler. A port of `ExpressCompiler`
-//! (a2ui-agent-sdk 0.11.0, `inference_formats/express/compiler.py`) for
+//! (a2ui-agent-sdk 0.12.1, `inference_formats/express/compiler.py`) for
 //! protocol v1.0, the version the Rust agent targets.
 
 use super::catalog::{
@@ -322,11 +322,10 @@ impl Compiler {
     }
 
     fn defines_component(&self, name: &str, cat: Option<&Node>) -> bool {
-        if let Some(Node::Str(id)) = cat {
-            if let Some(c) = self.catalogs.iter().find(|c| &c.catalog_id == id) {
+        if let Some(Node::Str(id)) = cat
+            && let Some(c) = self.catalogs.iter().find(|c| &c.catalog_id == id) {
                 return c.defines_component(name);
             }
-        }
         self.catalogs.iter().any(|c| c.defines_component(name))
     }
 
@@ -335,11 +334,10 @@ impl Compiler {
             return true;
         }
         if let Some(cat) = cat {
-            if let Node::Str(id) = cat {
-                if let Some(c) = self.catalogs.iter().find(|c| &c.catalog_id == id) {
+            if let Node::Str(id) = cat
+                && let Some(c) = self.catalogs.iter().find(|c| &c.catalog_id == id) {
                     return c.defines_function(name);
                 }
-            }
             return false;
         }
         self.catalogs.iter().any(|c| c.defines_function(name))
@@ -518,14 +516,13 @@ impl Compiler {
         // Seed component ids so inline ids cannot collide with declared ones.
         ctx.used_ids.clear();
         for (var, node) in &scope.symbols.0 {
-            if let Node::Call(c) = node {
-                if self.defines_component(&c.name, c.kwarg("catalogId")) {
+            if let Node::Call(c) = node
+                && self.defines_component(&c.name, c.kwarg("catalogId")) {
                     let id = component_id(var, c)?;
                     if !ctx.used_ids.insert(id.clone()) {
                         return Err(verr(format!("Duplicate component ID '{id}'.")));
                     }
                 }
-            }
         }
         let mut components: Vec<Value> = Vec::new();
         for (var, node) in &scope.symbols.0 {
@@ -752,14 +749,18 @@ impl Compiler {
         comp.insert("id".into(), json!(comp_id));
         comp.insert("component".into(), json!(name));
         if let Some(id) = &write_cat {
-            comp.insert("catalogId".into(), json!(id));
+            comp.insert("@catalogId".into(), json!(id));
         }
         if let Some(ext) = &raw_extensions {
             let compiled = self.compile_extensions(ext, syms, &format!("Component '{name}'"), ctx)?;
-            comp.insert("metadata".into(), json!({"extensions": compiled}));
+            comp.insert("@metadata".into(), json!({"extensions": compiled}));
         }
 
-        let non_check: Vec<String> = properties.iter().filter(|p| *p != "checks").cloned().collect();
+        // A component that declares its own non-CheckRule `checks` property
+        // takes it as an ordinary parameter.
+        let checks_custom = cat.custom_envelope(name).is_some_and(|c| c.contains("checks"));
+        let non_check: Vec<String> =
+            properties.iter().filter(|p| checks_custom || *p != "checks").cloned().collect();
         let mut raw_checks: Vec<Node> = Vec::new();
         let mut pos_args: Vec<&Node> = Vec::new();
         for a in &call.args {
@@ -857,15 +858,15 @@ impl Compiler {
             };
             let slot = schema.clone().map(|s| Slot { schema: s, cat });
             let mut mapped = self.compile_value(arg, syms, ctx, opts, slot)?;
-            if let Some(s) = &schema {
-                if !schema_allows_databinding(s) {
+            if let Some(s) = &schema
+                && !schema_allows_databinding(s) {
                     if has_databinding(arg, syms, &HashSet::new()) {
                         return Err(verr(format!(
                             "Property '{prop}' of component '{name}' does not accept a data binding."
                         )));
                     }
-                    if let Value::Array(items) = &mapped {
-                        if schema_expects_option_objects(s) {
+                    if let Value::Array(items) = &mapped
+                        && schema_expects_option_objects(s) {
                             mapped = Value::Array(
                                 items
                                     .iter()
@@ -876,22 +877,19 @@ impl Compiler {
                                     .collect(),
                             );
                         }
-                    }
                 }
-            }
-            if let Some(allowed) = cat.property_enum(name, prop) {
-                if !mapped.is_object() && !mapped.is_array() && !allowed.contains(&mapped) {
+            if let Some(allowed) = cat.property_enum(name, prop)
+                && !mapped.is_object() && !mapped.is_array() && !allowed.contains(&mapped) {
                     return Err(verr(format!(
                         "Value '{mapped}' is not a valid enum choice for property '{prop}' of component '{name}'. Allowed values are: {allowed:?}"
                     )));
                 }
-            }
             if prop == "value" && resolves_to_path(arg, syms) {
                 sibling_value_path = Some(mapped.clone());
             }
             comp.insert(prop.clone(), mapped);
         }
-        if !raw_checks.is_empty() && !properties.iter().any(|p| p == "checks") {
+        if !raw_checks.is_empty() && !properties.iter().any(|p| p == "checks") && !cat.is_checkable(name) {
             return Err(verr(format!(
                 "Component '{name}' does not declare a 'checks' property, so it cannot take checks."
             )));
@@ -906,12 +904,12 @@ impl Compiler {
                 }
             }
             if !compiled_checks.is_empty() {
-                comp.insert("checks".into(), Value::Array(compiled_checks));
+                comp.insert("@checks".into(), Value::Array(compiled_checks));
             }
         }
         ctx.active_value_path = None;
         for req in &required {
-            if !comp.contains_key(req) && req != "checks" {
+            if !comp.contains_key(req) && (!(req == "checks" || req == "@checks") || (checks_custom && req == "checks")) {
                 return Err(verr(format!(
                     "Component '{name}' missing required property '{req}'."
                 )));
@@ -926,8 +924,8 @@ impl Compiler {
         let mut explicit: Vec<&Node> = Vec::new();
         let mut chk_cat: Option<Node> = None;
         for a in &rc.args {
-            if let Node::Map(entries) = a {
-                if let Some((_, cid)) = entries.iter().find(|(k, _)| k == "catalogId") {
+            if let Node::Map(entries) = a
+                && let Some((_, cid)) = entries.iter().find(|(k, _)| k == "catalogId") {
                     let others: Vec<&String> = entries.iter().map(|(k, _)| k).filter(|k| *k != "catalogId").collect();
                     if !others.is_empty() {
                         return Err(verr(format!(
@@ -943,7 +941,6 @@ impl Compiler {
                     chk_cat = Some(cid.clone());
                     continue;
                 }
-            }
             explicit.push(a);
         }
         let (cat, write_cat) =
@@ -958,12 +955,11 @@ impl Compiler {
         let mut injected = false;
         if props.first().map(|p| p.as_str()) == Some("value") {
             let explicit_binding = matches!(explicit.first(), Some(Node::Path(_)));
-            if !explicit_binding {
-                if let Some(v) = &ctx.active_value_path {
+            if !explicit_binding
+                && let Some(v) = &ctx.active_value_path {
                     args.insert("value".into(), v.clone());
                     injected = true;
                 }
-            }
         }
         let start = usize::from(injected);
         for (i, a) in explicit.iter().enumerate() {
@@ -976,8 +972,8 @@ impl Compiler {
             }
             let prop = &props[target];
             let schema = cat.function_property_schema(name, prop);
-            if let Node::Str(s) = a {
-                if schema
+            if let Node::Str(s) = a
+                && schema
                     .as_ref()
                     .and_then(|s| s.get("type"))
                     .and_then(|t| t.as_str())
@@ -986,7 +982,6 @@ impl Compiler {
                     message = s.clone();
                     break;
                 }
-            }
             if matches!(a, Node::Skipped) {
                 continue;
             }
@@ -1079,11 +1074,10 @@ impl Compiler {
                     }
                     return Ok(json!(name));
                 };
-                if let Node::Call(c) = sym {
-                    if self.defines_component(&c.name, c.kwarg("catalogId")) {
+                if let Node::Call(c) = sym
+                    && self.defines_component(&c.name, c.kwarg("catalogId")) {
                         return Ok(json!(component_id(name, c)?));
                     }
-                }
                 if !ctx.resolving.insert(name.clone()) {
                     return Err(verr(format!(
                         "Variable '{name}' refers to itself through its own value."

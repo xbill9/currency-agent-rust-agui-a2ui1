@@ -1,5 +1,5 @@
 //! The Express output contract for the system prompt. Structured like the
-//! official SDK's Express prompt (a2ui-agent-sdk 0.11.0): grammar rules, then
+//! official SDK's Express prompt (a2ui-agent-sdk 0.12.1): grammar rules, then
 //! per-catalog positional signatures generated from the catalog schemas.
 
 use super::catalog::{Catalog, schema_allows_databinding};

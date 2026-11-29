@@ -1,5 +1,5 @@
 //! Source repairs applied before parsing, ported from the reference SDK
-//! (`a2ui.inference_formats.express.compiler`, a2ui-agent-sdk 0.11.0):
+//! (`a2ui.inference_formats.express.compiler`, a2ui-agent-sdk 0.12.1):
 //! stripping `<a2ui>` sentinel tags, turning `--` comments into `//`, and
 //! rejoining identifiers and data paths a model split across a line break.
 
@@ -78,8 +78,8 @@ pub fn strip_sentinel_tags(source: &str) -> String {
             || tok.starts_with('r')
             || tok.starts_with('R')
             || tok.starts_with("/*");
-        if !is_lit_or_block {
-            if let Some(cm) = find_at(&CLOSE_SENTINEL, tok, 0) {
+        if !is_lit_or_block
+            && let Some(cm) = find_at(&CLOSE_SENTINEL, tok, 0) {
                 if cm.start() > 0 {
                     segments.push((true, tok[..cm.start()].to_string()));
                 }
@@ -87,7 +87,6 @@ pub fn strip_sentinel_tags(source: &str) -> String {
                 pos = m.end();
                 continue;
             }
-        }
         segments.push((true, tok.to_string()));
         pos = m.end();
     }
@@ -121,13 +120,12 @@ pub fn strip_sentinel_tags(source: &str) -> String {
             }
             let close_m = find_at(&CLOSE_SENTINEL, seg, cursor);
             let open_m = find_at(&OPEN_SENTINEL, seg, cursor);
-            if let Some(om) = &open_m {
-                if close_m.as_ref().is_none_or(|cm| om.start() < cm.start()) {
+            if let Some(om) = &open_m
+                && close_m.as_ref().is_none_or(|cm| om.start() < cm.start()) {
                     out.push_str(&seg[cursor..om.start()]);
                     cursor = om.end();
                     continue;
                 }
-            }
             if let Some(cm) = close_m {
                 out.push_str(&seg[cursor..cm.start()]);
                 inside = false;
