@@ -15,7 +15,7 @@ use tokio::sync::RwLock;
 use tracing::{error, info};
 use uuid::Uuid;
 
-const AGENT_CARD_JSON: &str = include_str!("agent_card.json");
+mod a2a;
 
 /// The agent's role. The A2UI 1.0 Express contract, generated from the
 /// catalogs (Basic 1.0, currency charts and the macro sidecar), is appended
@@ -122,7 +122,10 @@ struct Task {
 
 // Active task memory storage
 struct AppState {
+    /// A2A 0.3 tasks (legacy `message/send`, `tasks/get`).
     tasks: RwLock<HashMap<String, Task>>,
+    /// A2A 1.0 tasks.
+    a2a: RwLock<a2a::Store>,
     http_client: reqwest::Client,
 }
 
@@ -133,6 +136,7 @@ async fn main() {
 
     let state = Arc::new(AppState {
         tasks: RwLock::new(HashMap::new()),
+        a2a: RwLock::new(a2a::Store::default()),
         http_client: reqwest::Client::new(),
     });
 
@@ -157,13 +161,14 @@ async fn main() {
     axum::serve(listener, app).await.unwrap();
 }
 
-async fn handle_agent_card() -> Response {
+async fn handle_agent_card(request_headers: HeaderMap) -> Response {
     let mut headers = HeaderMap::new();
     headers.insert(
         header::CONTENT_TYPE,
         header::HeaderValue::from_static("application/json"),
     );
-    (StatusCode::OK, headers, AGENT_CARD_JSON).into_response()
+    let card = a2a::agent_card(&request_headers);
+    (StatusCode::OK, headers, card.to_string()).into_response()
 }
 
 async fn handle_health() -> Response {
@@ -177,6 +182,7 @@ async fn handle_health() -> Response {
 
 async fn handle_rpc(
     axum::extract::State(state): axum::extract::State<Arc<AppState>>,
+    request_headers: HeaderMap,
     Json(value): Json<Value>,
 ) -> Response {
     info!(
@@ -185,8 +191,21 @@ async fn handle_rpc(
     );
 
     if value.get("jsonrpc").is_some() {
-        // Legacy JSON-RPC A2A flow
-        info!("Handling via legacy JSON-RPC A2A flow");
+        // A2A: the A2A-Version header picks the protocol. 1.0 (or a 1.0
+        // method name) goes to a2a.rs; no header means a 0.3 client (spec
+        // §3.2.6), served by the 0.3 handlers below.
+        let method = value.get("method").and_then(|m| m.as_str()).unwrap_or_default();
+        match a2a::requested_version(&request_headers) {
+            Some(v) if a2a::serves(&v) => return a2a::handle(state, value).await,
+            Some(v) if v == "0.3" || v == "0.3.0" => {}
+            Some(v) => {
+                let id = value.get("id").cloned().unwrap_or(Value::Null);
+                return a2a::version_not_supported(id, &v);
+            }
+            None if a2a::is_v1_method(method) => return a2a::handle(state, value).await,
+            None => {}
+        }
+        info!("Handling via A2A 0.3 JSON-RPC flow");
         let body: A2AJSONRPCRequest = match serde_json::from_value(value.clone()) {
             Ok(b) => b,
             Err(e) => {
@@ -426,6 +445,19 @@ async fn handle_rpc(
 
             // 2. Call Gemini
             let reply_text = execute_gemini_query(&http_client, &history).await;
+
+            // A failed model call ends the run with RUN_ERROR (AG-UI 1.0).
+            if reply_text.starts_with("Error:") {
+                let run_error = serde_json::json!({
+                    "type": "RUN_ERROR",
+                    "message": reply_text,
+                    "code": "AGENT_ERROR"
+                });
+                let _ = tx
+                    .send(Ok(axum::body::Bytes::from(format!("data: {}\n\n", run_error))))
+                    .await;
+                return;
+            }
 
             // 3. Send TextMessageStart
             let assistant_message_id = Uuid::new_v4().to_string();

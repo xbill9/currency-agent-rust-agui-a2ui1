@@ -191,3 +191,4 @@ agent.log
 mcp_rust.log
 agent_rust.log
 
+.claude/
