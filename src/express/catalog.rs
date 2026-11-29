@@ -1,10 +1,10 @@
 //! A2UI 1.0 catalog loading and the schema lookups the Express compiler and
 //! prompt generator need. Ported from `CatalogSchemaHelper`
-//! (a2ui-agent-sdk 0.11.0, `inference_formats/_shared/schema_helper.py`).
+//! (a2ui-agent-sdk 0.12.1, `inference_formats/_shared/schema_helper.py`).
 
 use super::ExpressError;
 use serde_json::{Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 /// The A2UI v1.0 common types schema (`specification/v1_0/json/common_types.json`).
@@ -38,6 +38,7 @@ pub struct Catalog {
     component_properties: HashMap<String, Vec<String>>,
     component_required: HashMap<String, Vec<String>>,
     component_checkable: HashMap<String, bool>,
+    component_custom_envelope: HashMap<String, HashSet<String>>,
     component_enums: HashMap<(String, String), Vec<Value>>,
     function_properties: HashMap<String, Vec<String>>,
 }
@@ -83,8 +84,8 @@ fn preserved_type_refs() -> Vec<String> {
 fn inline_local_refs(node: &Value, root: &Value, visited: &mut Vec<String>, keep: &[String]) -> Value {
     match node {
         Value::Object(obj) => {
-            if let Some(Value::String(r)) = obj.get("$ref") {
-                if r.starts_with("#/") {
+            if let Some(Value::String(r)) = obj.get("$ref")
+                && r.starts_with("#/") {
                     let name = r.rsplit('/').next().unwrap_or("");
                     if r.starts_with("#/$defs/") && keep.iter().any(|k| k == name) {
                         return node.clone();
@@ -126,7 +127,6 @@ fn inline_local_refs(node: &Value, root: &Value, visited: &mut Vec<String>, keep
                         return Value::Object(res);
                     }
                 }
-            }
             Value::Object(
                 obj.iter()
                     .map(|(k, v)| (k.clone(), inline_local_refs(v, root, visited, keep)))
@@ -166,6 +166,24 @@ fn ordered_component_sub_schemas(schema: &Value) -> Vec<&Value> {
     specific
 }
 
+/// The bare names of the component envelope mixin properties. From v1.0 they
+/// travel on the wire as `@catalogId`, `@metadata`, `@accessibility`, `@checks`.
+pub const ENVELOPE_MIXIN_NAMES: [&str; 4] = ["catalogId", "metadata", "accessibility", "checks"];
+
+const STANDARD_CATALOG_ID_DESCRIPTION: &str =
+    "The catalog ID for this component, overriding any surface-level default catalogId.";
+
+/// Whether a bare `checks` property schema is the `Checkable` mixin's.
+fn is_standard_checks_schema(s: &Value) -> bool {
+    if s.get("$ref").and_then(|r| r.as_str()).is_some_and(|r| r.ends_with("/Checkable")) {
+        return true;
+    }
+    s.get("items")
+        .and_then(|i| i.get("$ref"))
+        .and_then(|r| r.as_str())
+        .is_some_and(|r| r.ends_with("/CheckRule"))
+}
+
 fn find_enum(s: &Value) -> Option<Vec<Value>> {
     let obj = s.as_object()?;
     if let Some(Value::Array(e)) = obj.get("enum") {
@@ -174,11 +192,10 @@ fn find_enum(s: &Value) -> Option<Vec<Value>> {
     for k in ["oneOf", "anyOf", "allOf"] {
         if let Some(Value::Array(subs)) = obj.get(k) {
             for sub in subs {
-                if let Some(e) = find_enum(sub) {
-                    if !e.is_empty() {
+                if let Some(e) = find_enum(sub)
+                    && !e.is_empty() {
                         return Some(e);
                     }
-                }
             }
         }
     }
@@ -211,11 +228,10 @@ fn function_signature(schema: &Value) -> Vec<String> {
 /// Returns `Action` if a property schema references the common `Action` type.
 pub fn is_action_slot(schema: &Value) -> bool {
     let Some(obj) = schema.as_object() else { return false };
-    if let Some(Value::String(r)) = obj.get("$ref") {
-        if common_def_name(r).as_deref() == Some("Action") {
+    if let Some(Value::String(r)) = obj.get("$ref")
+        && common_def_name(r).as_deref() == Some("Action") {
             return true;
         }
-    }
     ["allOf", "oneOf", "anyOf"].iter().any(|k| {
         obj.get(*k)
             .and_then(|v| v.as_array())
@@ -252,23 +268,20 @@ pub fn schema_ref_type(schema: &Value) -> Option<RefType> {
 /// Whether a property schema admits a `$path` binding.
 pub fn schema_allows_databinding(schema: &Value) -> bool {
     let Some(obj) = schema.as_object() else { return false };
-    if let Some(Value::String(r)) = obj.get("$ref") {
-        if r.contains("DataBinding") || r.contains("Dynamic") {
+    if let Some(Value::String(r)) = obj.get("$ref")
+        && (r.contains("DataBinding") || r.contains("Dynamic")) {
             return true;
         }
-    }
-    if let Some(props) = obj.get("properties").and_then(|p| p.as_object()) {
-        if (props.contains_key("path") || props.contains_key("@path"))
+    if let Some(props) = obj.get("properties").and_then(|p| p.as_object())
+        && (props.contains_key("path") || props.contains_key("@path"))
             && !props.contains_key("componentId")
         {
             return true;
         }
-    }
-    if let Some(items) = obj.get("items") {
-        if schema_allows_databinding(items) {
+    if let Some(items) = obj.get("items")
+        && schema_allows_databinding(items) {
             return true;
         }
-    }
     ["allOf", "oneOf", "anyOf"].iter().any(|k| {
         obj.get(*k)
             .and_then(|v| v.as_array())
@@ -351,11 +364,9 @@ impl Catalog {
                     .and_then(|p| p.get("@call"))
                     .and_then(|c| c.get("const"))
                     .and_then(|c| c.as_str())
-                {
-                    if name.starts_with('@') {
+                    && name.starts_with('@') {
                         system_functions.insert(name.to_string(), schema.clone());
                     }
-                }
             }
         }
         let mut cat = Catalog {
@@ -368,6 +379,7 @@ impl Catalog {
             component_properties: HashMap::new(),
             component_required: HashMap::new(),
             component_checkable: HashMap::new(),
+            component_custom_envelope: HashMap::new(),
             component_enums: HashMap::new(),
             function_properties: HashMap::new(),
         };
@@ -379,19 +391,19 @@ impl Catalog {
         let names: Vec<String> = self.components.keys().cloned().collect();
         for name in names {
             let schema = self.components[&name].clone();
-            let mut props: Vec<String> = Vec::new();
+            // Each property keeps the position and schema of its first occurrence.
+            let mut props: Vec<(String, Value)> = Vec::new();
             let mut reqs: Vec<String> = Vec::new();
             let mut checkable = false;
             for sub in ordered_component_sub_schemas(&schema) {
-                if let Some(Value::String(r)) = sub.get("$ref") {
-                    if r.contains("Checkable") {
+                if let Some(Value::String(r)) = sub.get("$ref")
+                    && r.contains("Checkable") {
                         checkable = true;
                     }
-                }
                 if let Some(p) = sub.get("properties").and_then(|p| p.as_object()) {
-                    for k in p.keys() {
-                        if !props.contains(k) {
-                            props.push(k.clone());
+                    for (k, v) in p {
+                        if !props.iter().any(|(e, _)| e == k) {
+                            props.push((k.clone(), v.clone()));
                         }
                     }
                 }
@@ -403,24 +415,77 @@ impl Catalog {
                     }
                 }
             }
+            let prop = |k: &str| props.iter().find(|(e, _)| e == k).map(|(_, v)| v);
+            // A catalog may also declare the checks mixin inline: as the v1.0
+            // `@checks` key, or as a bare `checks` array of check rules.
+            if prop("@checks").is_some() || prop("checks").is_some_and(is_standard_checks_schema) {
+                checkable = true;
+            }
+            // Bare envelope mixin names the component declares as its own
+            // properties rather than as the standard mixin.
+            let mut custom: HashSet<String> = ENVELOPE_MIXIN_NAMES
+                .iter()
+                .filter(|k| prop(k).is_some())
+                .map(|k| k.to_string())
+                .collect();
+            if prop("checks").is_some_and(is_standard_checks_schema) {
+                custom.remove("checks");
+            }
+            if prop("catalogId").is_some_and(|s| {
+                s.get("description").and_then(|d| d.as_str()) == Some(STANDARD_CATALOG_ID_DESCRIPTION)
+            }) {
+                custom.remove("catalogId");
+            }
+            if prop("metadata").is_some_and(|m| {
+                m.get("properties")
+                    .and_then(|p| p.as_object())
+                    .is_some_and(|p| p.len() == 1 && p.contains_key("extensions"))
+                    && m.get("additionalProperties") == Some(&Value::Bool(false))
+            }) {
+                custom.remove("metadata");
+            }
+            if prop("accessibility").is_some_and(|a| {
+                a.get("$ref")
+                    .and_then(|r| r.as_str())
+                    .is_some_and(|r| r.ends_with("/AccessibilityAttributes"))
+                    || (a
+                        .get("properties")
+                        .and_then(|p| p.as_object())
+                        .is_some_and(|p| p.contains_key("label") && p.contains_key("description"))
+                        && a.get("additionalProperties") == Some(&Value::Bool(false)))
+            }) {
+                custom.remove("accessibility");
+            }
+            // Structural keys, the `@`-prefixed v1.0 envelope keys (which are
+            // not DSL parameters), the bare mixin names unless the component
+            // declares its own, and checks, which a checkable component lists last.
+            let checks_custom = custom.contains("checks");
             let mut ordered: Vec<String> = props
                 .into_iter()
+                .map(|(k, _)| k)
                 .filter(|k| {
-                    !(k == "component" || k == "id" || k == "catalogId" || (checkable && k == "checks"))
+                    let at_key = k.strip_prefix('@').is_some_and(|b| ENVELOPE_MIXIN_NAMES.contains(&b));
+                    let bare_mixin = ["catalogId", "metadata", "accessibility"].contains(&k.as_str())
+                        && !custom.contains(k);
+                    !(k == "component"
+                        || k == "id"
+                        || at_key
+                        || bare_mixin
+                        || (checkable && !checks_custom && k == "checks"))
                 })
                 .collect();
             for k in &ordered {
-                if let Some(e) = self.property_schema(&name, k).and_then(|s| find_enum(&s)) {
-                    if !e.is_empty() {
+                if let Some(e) = self.property_schema(&name, k).and_then(|s| find_enum(&s))
+                    && !e.is_empty() {
                         self.component_enums.insert((name.clone(), k.clone()), e);
                     }
-                }
             }
-            if checkable {
+            if checkable && !checks_custom {
                 ordered.push("checks".into());
             }
             self.component_properties.insert(name.clone(), ordered);
             self.component_required.insert(name.clone(), reqs);
+            self.component_custom_envelope.insert(name.clone(), custom);
             self.component_checkable.insert(name, checkable);
         }
         for (name, schema) in self.functions.iter().chain(self.system_functions.iter()) {
@@ -443,6 +508,11 @@ impl Catalog {
     }
     pub fn is_checkable(&self, name: &str) -> bool {
         self.component_checkable.get(name).copied().unwrap_or(false)
+    }
+    /// Bare envelope mixin names (`catalogId`, `metadata`, `accessibility`,
+    /// `checks`) the component declares as its own catalog properties.
+    pub fn custom_envelope(&self, name: &str) -> Option<&HashSet<String>> {
+        self.component_custom_envelope.get(name)
     }
     pub fn property_enum(&self, comp: &str, prop: &str) -> Option<&Vec<Value>> {
         self.component_enums.get(&(comp.to_string(), prop.to_string()))
@@ -533,11 +603,10 @@ impl Catalog {
         if obj.get("const").is_some_and(|c| c.is_number()) {
             return true;
         }
-        if let Some(Value::Array(e)) = obj.get("enum") {
-            if e.iter().any(|v| v.is_number()) {
+        if let Some(Value::Array(e)) = obj.get("enum")
+            && e.iter().any(|v| v.is_number()) {
                 return true;
             }
-        }
         if let Some(Value::String(r)) = obj.get("$ref") {
             let (resolved, common) = if let Some(n) = common_def_name(r) {
                 (lookup_common_def(&n), true)

@@ -2,7 +2,7 @@
 //! server-side macros.
 //!
 //! A port of the Express parts of the official Python agent SDK
-//! (`a2ui-agent-sdk` 0.11.0, github.com/a2ui-project/a2ui), checked against the
+//! (`a2ui-agent-sdk` 0.12.1, github.com/a2ui-project/a2ui), checked against the
 //! upstream conformance suites vendored under `tests/a2ui_conformance/`.
 //! Targets protocol v1.0 only.
 

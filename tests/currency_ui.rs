@@ -19,7 +19,7 @@ fn plain_basic_layout_compiles_to_v1_0() {
     assert!(create.get("catalogId").is_none(), "several catalogs: surface names none");
     let comps = create["components"].as_array().unwrap();
     assert_eq!(comps.len(), 4);
-    assert!(comps.iter().all(|c| c["catalogId"] == "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"));
+    assert!(comps.iter().all(|c| c["@catalogId"] == "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Finding Express `<a2ui>` blocks in a model response, and writing parts back.
 //! A port of `BlockLexer` and `ExpressParser.unwrap/wrap/parse_response`
-//! (a2ui-agent-sdk 0.11.0).
+//! (a2ui-agent-sdk 0.12.1).
 
 use super::ExpressError;
 use super::compiler::Compiler;
@@ -211,13 +211,12 @@ pub fn unwrap(content: &str) -> Vec<RawPart> {
     while i < n {
         let open = find_from(&OPEN_TAG, content, i);
         let search_end = open.map(|(s, _)| s).unwrap_or(n);
-        if !recovered && search_end > i {
-            if let Some(next) = try_recover_unmatched_close(&mut parts, content, i, search_end) {
+        if !recovered && search_end > i
+            && let Some(next) = try_recover_unmatched_close(&mut parts, content, i, search_end) {
                 recovered = true;
                 i = next;
                 continue;
             }
-        }
         let Some((os, oe)) = open else { break };
         add_text(&mut parts, &content[i..os]);
         match scan_block(content, oe, n) {

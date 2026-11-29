@@ -1,5 +1,5 @@
 //! A2UI 1.0 server-side macros in Rust, modeled on the Python SDK's
-//! `@macro` / `MacroExpander` (a2ui-agent-sdk 0.11.0).
+//! `@macro` / `MacroExpander` (a2ui-agent-sdk 0.12.1).
 //!
 //! A macro is published to the model as a component of an inference-only
 //! sidecar catalog (`https://a2ui.org/catalogs/macros`), so the model writes one
@@ -7,9 +7,15 @@
 //! [`MacroExpander::expand`] replaces each macro component with the catalog
 //! components its Rust function builds, with ids `<instance>__<name>_<n>`, and
 //! the sidecar never reaches the renderer.
+//!
+//! A2UI 1.0 writes the component envelope mixins with an `@` prefix
+//! (`@catalogId`, `@metadata`, `@accessibility`, `@checks`). The expander reads
+//! them from a macro instance, falling back to the legacy bare key unless the
+//! macro declares a parameter of that name, and copies `@accessibility`,
+//! `@checks` and `@metadata` onto the expanded root.
 
 use super::ExpressError;
-use super::catalog::Catalog;
+use super::catalog::{Catalog, ENVELOPE_MIXIN_NAMES};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -122,24 +128,41 @@ impl MacroExpander {
                 if let Some(Value::Array(comps)) = msg.get_mut(op).and_then(|b| b.get_mut("components")) {
                     let mut expanded = Vec::with_capacity(comps.len());
                     for comp in comps.drain(..) {
-                        let is_macro = comp.get("catalogId").and_then(|c| c.as_str()) == Some(MACRO_CATALOG_ID);
                         let name = comp["component"].as_str().unwrap_or_default().to_string();
-                        match by_name.get(name.as_str()) {
-                            Some(m) if is_macro || !comp.get("catalogId").is_some() => {
+                        let Some(m) = by_name.get(name.as_str()) else {
+                            expanded.push(comp);
+                            continue;
+                        };
+                        let declared: Vec<&str> = m.params.iter().map(|p| p.name).collect();
+                        let cat = instance_envelope(&comp, "catalogId", &declared);
+                        match cat {
+                            Some(c) if c.as_str() != Some(MACRO_CATALOG_ID) => expanded.push(comp),
+                            _ => {
                                 let id = comp["id"].as_str().unwrap_or("root").to_string();
                                 let args: Map<String, Value> = comp
                                     .as_object()
                                     .unwrap()
                                     .iter()
-                                    .filter(|(k, _)| !["id", "component", "catalogId"].contains(&k.as_str()))
+                                    .filter(|(k, _)| {
+                                        !(k.as_str() == "id"
+                                            || k.as_str() == "component"
+                                            || is_envelope_key(k, &declared))
+                                    })
                                     .map(|(k, v)| (k.clone(), v.clone()))
                                     .collect();
                                 let tree = (m.expand)(&args).map_err(|e| {
                                     ExpressError::Validation(format!("Macro {name}({id}) failed: {e}"))
                                 })?;
+                                let start = expanded.len();
                                 flatten(&tree, &id, &id, &mut HashMap::new(), &mut expanded);
+                                if let Some(root) = expanded[start..]
+                                    .iter_mut()
+                                    .find(|c| c["id"].as_str() == Some(id.as_str()))
+                                    .and_then(|c| c.as_object_mut())
+                                {
+                                    apply_envelope_fields(&comp, root, &declared);
+                                }
                             }
-                            _ => expanded.push(comp),
                         }
                     }
                     *comps = expanded;
@@ -148,6 +171,70 @@ impl MacroExpander {
             out.push(msg);
         }
         Ok(out)
+    }
+}
+
+/// Reads an envelope mixin from a macro instance: `@<name>` wins, and the bare
+/// key is the legacy fallback unless the macro declares a parameter of that name.
+fn instance_envelope<'a>(comp: &'a Value, name: &str, declared: &[&str]) -> Option<&'a Value> {
+    if let Some(v) = comp.get(format!("@{name}")) {
+        return Some(v).filter(|v| !v.is_null());
+    }
+    if declared.contains(&name) {
+        return None;
+    }
+    comp.get(name).filter(|v| !v.is_null())
+}
+
+/// Whether a component key holds an envelope mixin rather than a parameter.
+fn is_envelope_key(key: &str, declared: &[&str]) -> bool {
+    if let Some(bare) = key.strip_prefix('@') {
+        return ENVELOPE_MIXIN_NAMES.contains(&bare);
+    }
+    ENVELOPE_MIXIN_NAMES.contains(&key) && !declared.contains(&key)
+}
+
+/// Copies the instance's `@accessibility`, `@checks` and `@metadata` onto the
+/// expanded root: maps merge (instance wins, `extensions` merged one level
+/// down), check lists append. `@catalogId` names the macro catalog, so it is
+/// never copied.
+fn apply_envelope_fields(comp: &Value, root: &mut Map<String, Value>, declared: &[&str]) {
+    if let Some(a11y) = instance_envelope(comp, "accessibility", declared) {
+        match (root.get_mut("@accessibility"), a11y) {
+            (Some(Value::Object(dst)), Value::Object(src)) => dst.extend(src.clone()),
+            _ => {
+                root.insert("@accessibility".into(), a11y.clone());
+            }
+        }
+    }
+    if let Some(checks) = instance_envelope(comp, "checks", declared) {
+        match (root.get_mut("@checks"), checks) {
+            (Some(Value::Array(dst)), Value::Array(src)) => dst.extend(src.iter().cloned()),
+            _ => {
+                root.insert("@checks".into(), checks.clone());
+            }
+        }
+    }
+    if let Some(meta) = instance_envelope(comp, "metadata", declared) {
+        match (root.get_mut("@metadata"), meta) {
+            (Some(Value::Object(dst)), Value::Object(src)) => {
+                let merged_ext = match (dst.get("extensions"), src.get("extensions")) {
+                    (Some(Value::Object(a)), Some(Value::Object(b))) => {
+                        let mut e = a.clone();
+                        e.extend(b.clone());
+                        Some(Value::Object(e))
+                    }
+                    _ => None,
+                };
+                dst.extend(src.clone());
+                if let Some(e) = merged_ext {
+                    dst.insert("extensions".into(), e);
+                }
+            }
+            _ => {
+                root.insert("@metadata".into(), meta.clone());
+            }
+        }
     }
 }
 
@@ -182,7 +269,7 @@ fn flatten(node: &UiNode, id: &str, instance: &str, counters: &mut HashMap<Strin
     }
     obj.insert("id".into(), json!(id));
     obj.insert("component".into(), json!(node.component));
-    obj.insert("catalogId".into(), json!(node.catalog_id));
+    obj.insert("@catalogId".into(), json!(node.catalog_id));
     for (k, v) in pending {
         obj.insert(k, v);
     }
@@ -202,7 +289,13 @@ pub fn check_transport(messages: &[Value], catalogs: &[Catalog]) -> Result<(), E
             let ids: HashSet<&str> = comps.iter().filter_map(|c| c["id"].as_str()).collect();
             for c in comps {
                 let name = c["component"].as_str().unwrap_or_default();
-                let cat = match c.get("catalogId").and_then(|v| v.as_str()) {
+                let custom = |cat: &Catalog, k: &str| cat.custom_envelope(name).is_some_and(|s| s.contains(k));
+                // `@catalogId` wins; a bare `catalogId` is the legacy key.
+                let named = c
+                    .get("@catalogId")
+                    .or_else(|| c.get("catalogId"))
+                    .and_then(|v| v.as_str());
+                let cat = match named {
                     Some(id) => catalogs.iter().find(|k| k.catalog_id == id),
                     None if catalogs.len() == 1 => catalogs.first(),
                     None => None,
@@ -213,33 +306,37 @@ pub fn check_transport(messages: &[Value], catalogs: &[Catalog]) -> Result<(), E
                 }
                 let props = cat.component_properties(name);
                 for req in cat.component_required(name) {
-                    if req != "component" && req != "checks" && c.get(req).is_none() {
+                    if req != "component" && req != "checks" && req != "@checks" && c.get(req).is_none() {
                         return Err(err(format!("Component '{name}' is missing required '{req}'.")));
                     }
                 }
                 for (k, v) in c.as_object().unwrap() {
-                    if ["id", "component", "catalogId", "metadata", "checks"].contains(&k.as_str()) {
+                    if k == "id" || k == "component" {
+                        continue;
+                    }
+                    if let Some(bare) = k.strip_prefix('@') {
+                        if ENVELOPE_MIXIN_NAMES.contains(&bare) {
+                            continue;
+                        }
+                    } else if ENVELOPE_MIXIN_NAMES.contains(&k.as_str()) && !custom(cat, k) {
                         continue;
                     }
                     if !props.iter().any(|p| p == k) {
                         return Err(err(format!("Component '{name}' has undeclared property '{k}'.")));
                     }
-                    if k == "child" {
-                        if let Some(r) = v.as_str() {
-                            if !ids.contains(r) {
+                    if k == "child"
+                        && let Some(r) = v.as_str()
+                            && !ids.contains(r) {
                                 return Err(err(format!("Component '{name}' child '{r}' does not exist.")));
                             }
-                        }
-                    }
-                    if k == "children" {
-                        if let Some(list) = v.as_array() {
+                    if k == "children"
+                        && let Some(list) = v.as_array() {
                             for r in list.iter().filter_map(|r| r.as_str()) {
                                 if !ids.contains(r) {
                                     return Err(err(format!("Component '{name}' child '{r}' does not exist.")));
                                 }
                             }
                         }
-                    }
                 }
             }
         }

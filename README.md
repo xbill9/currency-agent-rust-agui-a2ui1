@@ -8,7 +8,7 @@ A high-performance sample agent demonstrating Rust + Model Context Protocol (MCP
 
 ## A2UI 1.0: Express and Server-Side Macros in Rust
 
-This copy of `currency-agent-rust-agui` runs on [A2UI 1.0](https://a2ui.org). The official agent SDKs are Python, TypeScript and Dart, so the Express format and server-side macros are ported to Rust in `src/express/`, following the Python SDK `a2ui-agent-sdk` 0.11.0.
+This copy of `currency-agent-rust-agui` runs on [A2UI 1.0](https://a2ui.org). The official agent SDKs are Python, TypeScript and Dart, so the Express format and server-side macros are ported to Rust in `src/express/`, following the Python SDK `a2ui-agent-sdk` 0.12.1. As in 0.12, components carry the v1.0 envelope keys with an `@` prefix (`@catalogId`, `@metadata`, `@checks`); the macro expander also reads the legacy bare keys from a macro instance.
 
 - **Express compiler and response parser** (`src/express/syntax.rs`, `normalize.rs`, `catalog.rs`, `compiler.rs`, `response.rs`). The model writes compact `<a2ui>` blocks; the agent compiles them into A2UI 1.0 messages against the v1.0 Basic catalog, the currency charts catalog and the macro catalog.
 - **Server-side macros** (`src/express/macros.rs`, `src/currency_ui.rs`). `RateCard(from, to, amount)` and `RateHistoryChart(from, to, days)` are components the model calls in one line. The Rust server fetches the rates from the Frankfurter API and expands each call into Basic `Card`/`Column`/`Text`/`Divider` and the custom `LineChart`, so rate figures never pass through the model. Currency codes are checked and the day count clamped before any request.
@@ -17,7 +17,7 @@ This copy of `currency-agent-rust-agui` runs on [A2UI 1.0](https://a2ui.org). Th
 
 #### Conformance
 
-The upstream Express conformance suites from the `python/a2ui-agent-sdk/v0.11.0` release are vendored in `tests/a2ui_conformance/` (Apache-2.0) and run with `cargo test --test express_conformance -- --nocapture`:
+The upstream Express conformance suites from the `python/a2ui-agent-sdk/v0.12.1` release are vendored in `tests/a2ui_conformance/` (Apache-2.0) and run with `cargo test --test express_conformance -- --nocapture`:
 
 | Suite | Passed | Known gaps |
 |---|---|---|

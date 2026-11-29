@@ -1,5 +1,5 @@
 //! Runs the upstream A2UI Express conformance suites (vendored from the
-//! a2ui-agent-sdk 0.11.0 release, see tests/a2ui_conformance/SOURCE.txt)
+//! a2ui-agent-sdk 0.12.1 release, see tests/a2ui_conformance/SOURCE.txt)
 //! against the Rust port, and prints a per-case report.
 //!
 //! `cargo test --test express_conformance -- --nocapture` shows the report.
@@ -72,11 +72,10 @@ fn error_matches(err: &ExpressError, expect: &Value) -> Result<(), String> {
     if err.category() != cat {
         return Err(format!("expected {cat}, got {err}"));
     }
-    if let Some(msg) = expect.get("message").and_then(|m| m.as_str()) {
-        if !err.message().contains(msg) {
+    if let Some(msg) = expect.get("message").and_then(|m| m.as_str())
+        && !err.message().contains(msg) {
             return Err(format!("expected message containing {msg:?}, got {:?}", err.message()));
         }
-    }
     Ok(())
 }
 
@@ -191,11 +190,10 @@ fn run_response(case: &Value) -> Result<(), String> {
         "wrap" => {
             let parts = parts_from_json(&case["parts"]);
             let out = wrap(&parts);
-            if let Some(e) = case.get("expect_output").and_then(|e| e.as_str()) {
-                if out != e {
+            if let Some(e) = case.get("expect_output").and_then(|e| e.as_str())
+                && out != e {
                     return Err(format!("got {out:?}, expect {e:?}"));
                 }
-            }
             if let Some(Value::Array(frags)) = case.get("expect_contains") {
                 for f in frags {
                     if !out.contains(f.as_str().unwrap()) {

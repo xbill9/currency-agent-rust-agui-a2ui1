@@ -266,31 +266,28 @@ impl<'a> Lexer<'a> {
 
         // Raw strings: r"""...""" and r"..." (longest match against identifier `r`).
         if (c == 'r' || c == 'R') && self.peek(1) == Some('"') {
-            if rest[1..].starts_with("\"\"\"") {
-                if let Some(end) = rest[4..].find("\"\"\"") {
+            if rest[1..].starts_with("\"\"\"")
+                && let Some(end) = rest[4..].find("\"\"\"") {
                     let body = rest[4..4 + end].to_string();
                     self.advance_bytes(4 + end + 3);
                     return Ok(Tok::Str(body));
                 }
-            }
             let body_end = rest[2..].find(['"', '\r', '\n']);
-            if let Some(e) = body_end {
-                if rest[2 + e..].starts_with('"') {
+            if let Some(e) = body_end
+                && rest[2 + e..].starts_with('"') {
                     let body = rest[2..2 + e].to_string();
                     self.advance_bytes(2 + e + 1);
                     return Ok(Tok::Str(body));
                 }
-            }
             // Falls through to an identifier `r`.
         }
         if c == '"' {
-            if rest.starts_with("\"\"\"") {
-                if let Some(len) = Self::scan_escaped(rest, 3, "\"\"\"") {
+            if rest.starts_with("\"\"\"")
+                && let Some(len) = Self::scan_escaped(rest, 3, "\"\"\"") {
                     let body = unescape(&rest[3..len - 3]);
                     self.advance_bytes(len);
                     return Ok(Tok::Str(body));
                 }
-            }
             if let Some(len) = Self::scan_escaped(rest, 1, "\"") {
                 let inner = rest[1..len - 1].trim_matches(['\r', '\n']);
                 let body = unescape(inner);
@@ -316,20 +313,18 @@ impl<'a> Lexer<'a> {
                 Tok::SysIdent(format!("@{name}"))
             });
         }
-        if c.is_ascii_digit()
+        if (c.is_ascii_digit()
             || c == '.'
             || ((c == '+' || c == '-')
                 && (self.peek(1).is_some_and(|d| d.is_ascii_digit())
                     || (self.peek(1) == Some('.')
-                        && self.peek(2).is_some_and(|d| d.is_ascii_digit()))))
-        {
-            if let Some(len) = scan_number(rest) {
+                        && self.peek(2).is_some_and(|d| d.is_ascii_digit())))))
+            && let Some(len) = scan_number(rest) {
                 let text = &rest[..len];
                 let n = parse_number(text)?;
                 self.advance_bytes(len);
                 return Ok(Tok::Num(n));
             }
-        }
         if is_ident_start(c) {
             let name = self.ident_body();
             return Ok(match name.as_str() {
