@@ -1,54 +1,66 @@
+# Deploys three Cloud Run services in us-central1:
+#   currency-mcp    Rust MCP server (get_exchange_rate)
+#   currency-agent  Rust A2A / AG-UI agent; Gemini key from Secret Manager
+#   currency-ui     Next.js + CopilotKit UI, AGENT_URL -> currency-agent
+#
+# One-time setup in the project:
+#   gcloud secrets create currency-agent-gemini-key --data-file=-   (paste the key)
+#   gcloud secrets add-iam-policy-binding currency-agent-gemini-key \
+#     --member=serviceAccount:<PROJECT_NUMBER>-compute@developer.gserviceaccount.com \
+#     --role=roles/secretmanager.secretAccessor
+substitutions:
+  _REGION: us-central1
+  _REPO: us-central1-docker.pkg.dev/${PROJECT_ID}/cloud-run-source-deploy
+
 steps:
-  # --- 1. Build and Deploy MCP Server ---
-  - name: 'gcr.io/cloud-builders/docker'
-    args: ['build', '-t', 'gcr.io/$PROJECT_ID/currency-mcp:latest', '-f', 'mcp-server/Dockerfile', 'mcp-server/']
-    id: 'build-mcp'
-  - name: 'gcr.io/cloud-builders/docker'
-    args: ['push', 'gcr.io/$PROJECT_ID/currency-mcp:latest']
-    waitFor: ['build-mcp']
-    id: 'push-mcp'
-  - name: 'gcr.io/cloud-builders/gcloud'
-    args:
-      - 'run'
-      - 'deploy'
-      - 'currency-mcp'
-      - '--image'
-      - 'gcr.io/$PROJECT_ID/currency-mcp:latest'
-      - '--region'
-      - 'us-central1'
-      - '--platform'
-      - 'managed'
-      - '--allow-unauthenticated'
-    waitFor: ['push-mcp']
-    id: 'deploy-mcp'
+  - id: build-mcp
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', '${_REPO}/currency-mcp:${BUILD_ID}', 'mcp-server/']
+  - id: build-agent
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', '${_REPO}/currency-agent:${BUILD_ID}', '.']
+    waitFor: ['-']
+  - id: build-ui
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', '${_REPO}/currency-ui:${BUILD_ID}', 'frontend-react/']
+    waitFor: ['-']
 
-  # --- 2. Build and Deploy ADK Agent ---
-  - name: 'gcr.io/cloud-builders/docker'
-    args: ['build', '-t', 'gcr.io/$PROJECT_ID/currency-agent:latest', '.']
-    id: 'build-agent'
-  - name: 'gcr.io/cloud-builders/docker'
-    args: ['push', 'gcr.io/$PROJECT_ID/currency-agent:latest']
-    waitFor: ['build-agent']
-    id: 'push-agent'
-  - name: 'gcr.io/cloud-builders/gcloud'
-    entrypoint: 'bash'
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    entrypoint: bash
     args:
-      - '-c'
+      - -c
       - |
-        MCP_URL=$(gcloud run services describe currency-mcp --platform managed --region us-central1 --format "value(status.url)")
-        # We assume GOOGLE_API_KEY is available in the environment or we use Vertex AI
-        gcloud run deploy currency-agent \
-          --image gcr.io/$PROJECT_ID/currency-agent:latest \
-          --region us-central1 \
-          --platform managed \
-          --allow-unauthenticated \
-          --set-env-vars "GOOGLE_GENAI_USE_VERTEXAI=true,GOOGLE_CLOUD_PROJECT=$PROJECT_ID,GOOGLE_CLOUD_LOCATION=us-central1,MCP_SERVER_URL=$${MCP_URL}/mcp"
-    waitFor: ['deploy-mcp', 'push-agent']
-    id: 'deploy-agent'
+        for s in currency-mcp currency-agent currency-ui; do
+          docker push ${_REPO}/$$s:${BUILD_ID} || exit 1
+        done
+    waitFor: ['build-mcp', 'build-agent', 'build-ui']
 
-# Automatically push the images
+  - id: deploy
+    name: gcr.io/cloud-builders/gcloud
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -e
+        gcloud run deploy currency-mcp --image ${_REPO}/currency-mcp:${BUILD_ID} \
+          --region ${_REGION} --allow-unauthenticated --quiet
+        MCP_URL=$(gcloud run services describe currency-mcp --region ${_REGION} --format 'value(status.url)')
+        gcloud run deploy currency-agent --image ${_REPO}/currency-agent:${BUILD_ID} \
+          --region ${_REGION} --allow-unauthenticated --quiet \
+          --set-env-vars "GENAI_MODEL=gemini-2.5-flash,MCP_SERVER_URL=$${MCP_URL}/mcp" \
+          --set-secrets "GOOGLE_API_KEY=currency-agent-gemini-key:latest"
+        AGENT_URL=$(gcloud run services describe currency-agent --region ${_REGION} --format 'value(status.url)')
+        gcloud run deploy currency-ui --image ${_REPO}/currency-ui:${BUILD_ID} \
+          --region ${_REGION} --allow-unauthenticated --quiet --cpu 2 --memory 2Gi \
+          --set-env-vars "AGENT_URL=$${AGENT_URL}/"
+    waitFor: ['push']
+
 images:
-  - 'gcr.io/$PROJECT_ID/currency-mcp:latest'
-  - 'gcr.io/$PROJECT_ID/currency-agent:latest'
+  - '${_REPO}/currency-mcp:${BUILD_ID}'
+  - '${_REPO}/currency-agent:${BUILD_ID}'
+  - '${_REPO}/currency-ui:${BUILD_ID}'
 
-timeout: 1200s
+options:
+  machineType: E2_HIGHCPU_8
+timeout: 2400s

@@ -1,0 +1,8 @@
+.env
+*.log
+target
+mcp-server
+frontend
+frontend-react
+images
+.git

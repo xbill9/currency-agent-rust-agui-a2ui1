@@ -1,5 +1,5 @@
 # Build stage
-FROM rust:1.80-slim AS builder
+FROM rust:1-slim-bookworm AS builder
 
 WORKDIR /usr/src/mcp-server
 COPY . .

@@ -1,23 +1,17 @@
-# Use an official Python runtime as a parent image.
-FROM python:3.13-slim
+# Build stage
+FROM rust:1-slim-bookworm AS builder
+RUN apt-get update && apt-get install -y pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
+WORKDIR /usr/src/currency-agent
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+COPY tests ./tests
+RUN cargo build --release --bin currency-agent
 
-# Install uv
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
-
-# Set environment variables
-ENV PYTHONUNBUFFERED=1
-
-# Set the working directory in the container
+# Run stage
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y ca-certificates libssl3 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-
-# Copy the current directory contents into the container
-COPY . .
-
-# Install dependencies using uv into the system python
-RUN uv sync --frozen
-
-# Expose the port the app runs on (default 8080)
+COPY --from=builder /usr/src/currency-agent/target/release/currency-agent /app/currency-agent
+# Cloud Run sets PORT; the agent defaults to 10000 without it.
 EXPOSE 8080
-
-# Run the A2A Agent using uvicorn directly.
-CMD ["/app/.venv/bin/uvicorn", "currency_agent.agent:a2a_app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["/app/currency-agent"]
