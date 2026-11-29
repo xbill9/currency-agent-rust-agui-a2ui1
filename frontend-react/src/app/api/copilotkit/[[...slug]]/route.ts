@@ -10,7 +10,7 @@ import { HttpAgent } from "@ag-ui/client";
 const runtime = new CopilotRuntime({
   agents: {
     currency_agent: new HttpAgent({
-      url: process.env.AGENT_URL || "http://localhost:11000/apps/currency_agent",
+      url: process.env.AGENT_URL || "http://localhost:10000/",
     }),
   },
   runner: new InMemoryAgentRunner(),
