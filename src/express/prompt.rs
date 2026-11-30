@@ -29,11 +29,21 @@ Output the user interface in A2UI Express. Surround the whole Express block with
 Several catalogs are active and the signatures below are grouped by catalog. Do not name a catalog on a `surface` line; each component is found by its name. Add `catalogId="..."` to a component only when two catalogs define the same name.
 "#;
 
-fn signature(cat: &Catalog, name: &str, params: &[String], required: &[String], schema_of: impl Fn(&str) -> Option<serde_json::Value>) -> String {
+fn signature(
+    cat: &Catalog,
+    name: &str,
+    params: &[String],
+    required: &[String],
+    schema_of: impl Fn(&str) -> Option<serde_json::Value>,
+) -> String {
     let parts: Vec<String> = params
         .iter()
         .map(|p| {
-            let opt = if required.iter().any(|r| r == p) { "" } else { "?" };
+            let opt = if required.iter().any(|r| r == p) {
+                ""
+            } else {
+                "?"
+            };
             let stat = match schema_of(p) {
                 Some(s) if !schema_allows_databinding(&s) => " (static)",
                 _ => "",
@@ -49,7 +59,10 @@ fn describe(s: &Option<serde_json::Value>) -> Option<String> {
     let s = s.as_ref()?;
     let mut d = s.get("description")?.as_str()?.to_string();
     if let Some(e) = s.get("enum").and_then(|e| e.as_array()) {
-        let vals: Vec<String> = e.iter().map(|v| format!("'{}'", v.as_str().unwrap_or(&v.to_string()))).collect();
+        let vals: Vec<String> = e
+            .iter()
+            .map(|v| format!("'{}'", v.as_str().unwrap_or(&v.to_string())))
+            .collect();
         d.push_str(&format!(" Must be one of: {}", vals.join(", ")));
     }
     Some(d)
@@ -63,13 +76,18 @@ pub fn express_prompt(catalogs: &[Catalog]) -> String {
         out.push_str(&format!("- `{}`\n", cat.catalog_id));
     }
     for cat in catalogs {
-        out.push_str(&format!("\n# Catalog `{}`\n\n## Component Signatures\n\n", cat.catalog_id));
+        out.push_str(&format!(
+            "\n# Catalog `{}`\n\n## Component Signatures\n\n",
+            cat.catalog_id
+        ));
         let mut names: Vec<&String> = cat.components.keys().collect();
         names.sort();
         for name in names {
             let params = cat.component_properties(name).to_vec();
             let required = cat.component_required(name).to_vec();
-            out.push_str(&signature(cat, name, &params, &required, |p| cat.property_schema(name, p)));
+            out.push_str(&signature(cat, name, &params, &required, |p| {
+                cat.property_schema(name, p)
+            }));
             out.push('\n');
             if let Some(d) = cat.component_description(name) {
                 out.push_str(&format!("  - Description: {d}\n"));
@@ -91,9 +109,15 @@ pub fn express_prompt(catalogs: &[Catalog]) -> String {
                     .and_then(|p| p.get("args"))
                     .and_then(|a| a.get("required"))
                     .and_then(|r| r.as_array())
-                    .map(|r| r.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                    .map(|r| {
+                        r.iter()
+                            .filter_map(|x| x.as_str().map(String::from))
+                            .collect()
+                    })
                     .unwrap_or_default();
-                out.push_str(&signature(cat, f, &params, &req, |p| cat.function_property_schema(f, p)));
+                out.push_str(&signature(cat, f, &params, &req, |p| {
+                    cat.function_property_schema(f, p)
+                }));
                 out.push('\n');
                 if let Some(d) = cat.function_description(f) {
                     out.push_str(&format!("  - Description: {d}\n"));

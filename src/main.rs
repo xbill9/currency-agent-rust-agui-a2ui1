@@ -39,13 +39,16 @@ fn system_instruction() -> String {
 /// needs to know a view was shown.
 fn strip_rendered_views(text: &str) -> String {
     let re = regex::Regex::new(r"(?s)<a2ui-json>.*?</a2ui-json>").unwrap();
-    re.replace_all(text, "[A2UI view shown to the user]").into_owned()
+    re.replace_all(text, "[A2UI view shown to the user]")
+        .into_owned()
 }
 
 /// Compiles the model's Express blocks to A2UI 1.0 JSON (runs the macros,
 /// which call the rates API, off the async runtime).
 async fn render_a2ui(reply: String) -> String {
-    match tokio::task::spawn_blocking(move || currency_agent::currency_ui::render_reply(&reply)).await {
+    match tokio::task::spawn_blocking(move || currency_agent::currency_ui::render_reply(&reply))
+        .await
+    {
         Ok((text, errors)) => {
             for e in &errors {
                 error!("A2UI block rejected: {}", e);
@@ -194,7 +197,10 @@ async fn handle_rpc(
         // A2A: the A2A-Version header picks the protocol. 1.0 (or a 1.0
         // method name) goes to a2a.rs; no header means a 0.3 client (spec
         // §3.2.6), served by the 0.3 handlers below.
-        let method = value.get("method").and_then(|m| m.as_str()).unwrap_or_default();
+        let method = value
+            .get("method")
+            .and_then(|m| m.as_str())
+            .unwrap_or_default();
         match a2a::requested_version(&request_headers) {
             Some(v) if a2a::serves(&v) => return a2a::handle(state, value).await,
             Some(v) if v == "0.3" || v == "0.3.0" => {}
@@ -454,7 +460,10 @@ async fn handle_rpc(
                     "code": "AGENT_ERROR"
                 });
                 let _ = tx
-                    .send(Ok(axum::body::Bytes::from(format!("data: {}\n\n", run_error))))
+                    .send(Ok(axum::body::Bytes::from(format!(
+                        "data: {}\n\n",
+                        run_error
+                    ))))
                     .await;
                 return;
             }

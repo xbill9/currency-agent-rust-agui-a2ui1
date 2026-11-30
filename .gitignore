@@ -191,4 +191,5 @@ agent.log
 mcp_rust.log
 agent_rust.log
 
-.claude/
+.claude/worktrees/
+.claude/settings.local.json

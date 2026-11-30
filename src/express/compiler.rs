@@ -2,13 +2,13 @@
 //! (a2ui-agent-sdk 0.12.1, `inference_formats/express/compiler.py`) for
 //! protocol v1.0, the version the Rust agent targets.
 
+use super::ExpressError;
 use super::catalog::{
     Catalog, RefType, is_action_slot, schema_allows_databinding, schema_expects_option_objects,
     schema_ref_type,
 };
 use super::normalize::{normalize_source, strip_sentinel_tags};
 use super::syntax::{Call, Check, Node, Stmt, parse_program};
-use super::ExpressError;
 use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
@@ -109,7 +109,12 @@ fn call_arg<'n>(node: &'n Call, index: usize, key: &str) -> Option<&'n Node> {
     node.kwarg(key).or_else(|| node.args.get(index))
 }
 
-fn string_call_arg(node: &Call, index: usize, key: &str, stmt: &str) -> Result<Option<String>, ExpressError> {
+fn string_call_arg(
+    node: &Call,
+    index: usize,
+    key: &str,
+    stmt: &str,
+) -> Result<Option<String>, ExpressError> {
     match call_arg(node, index, key) {
         None | Some(Node::Null) => Ok(None),
         Some(Node::Str(s)) => Ok(Some(s.clone())),
@@ -188,7 +193,10 @@ fn has_databinding(node: &Node, syms: &Symbols, seen: &HashSet<String>) -> bool 
 }
 
 fn to_json_pointer(path: &str) -> String {
-    let p = path.strip_prefix("$/").or_else(|| path.strip_prefix('$')).unwrap_or(path);
+    let p = path
+        .strip_prefix("$/")
+        .or_else(|| path.strip_prefix('$'))
+        .unwrap_or(path);
     format!("/{p}")
 }
 
@@ -210,11 +218,19 @@ fn parse_array_index(seg: &str, path: &str) -> Result<usize, ExpressError> {
 }
 
 fn is_index(seg: &str) -> bool {
-    seg == "0" || (!seg.is_empty() && !seg.starts_with('0') && seg.bytes().all(|b| b.is_ascii_digit()))
+    seg == "0"
+        || (!seg.is_empty() && !seg.starts_with('0') && seg.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn set_nested_path(root: &mut Map<String, Value>, path: &str, val: Value) -> Result<(), ExpressError> {
-    let clean = path.strip_prefix("$/").or_else(|| path.strip_prefix('$')).unwrap_or(path);
+fn set_nested_path(
+    root: &mut Map<String, Value>,
+    path: &str,
+    val: Value,
+) -> Result<(), ExpressError> {
+    let clean = path
+        .strip_prefix("$/")
+        .or_else(|| path.strip_prefix('$'))
+        .unwrap_or(path);
     if clean.is_empty() {
         let Value::Object(m) = val else {
             return Err(verr(format!(
@@ -233,7 +249,13 @@ fn set_nested_path(root: &mut Map<String, Value>, path: &str, val: Value) -> Res
         for i in 0..keys.len() - 1 {
             let key = keys[i];
             let next_is_index = is_index(keys[i + 1]);
-            let fresh = || if next_is_index { Value::Array(vec![]) } else { Value::Object(Map::new()) };
+            let fresh = || {
+                if next_is_index {
+                    Value::Array(vec![])
+                } else {
+                    Value::Object(Map::new())
+                }
+            };
             cur = match cur {
                 Value::Object(m) => {
                     let e = m.entry(key.to_string()).or_insert(Value::Null);
@@ -313,19 +335,26 @@ impl Compiler {
     }
 
     fn helper_for(&self, id: &str) -> Result<&Catalog, ExpressError> {
-        self.catalogs.iter().find(|c| c.catalog_id == id).ok_or_else(|| {
-            verr(format!(
-                "Unknown catalog '{id}'. Available catalogs: {:?}",
-                self.catalogs.iter().map(|c| &c.catalog_id).collect::<Vec<_>>()
-            ))
-        })
+        self.catalogs
+            .iter()
+            .find(|c| c.catalog_id == id)
+            .ok_or_else(|| {
+                verr(format!(
+                    "Unknown catalog '{id}'. Available catalogs: {:?}",
+                    self.catalogs
+                        .iter()
+                        .map(|c| &c.catalog_id)
+                        .collect::<Vec<_>>()
+                ))
+            })
     }
 
     fn defines_component(&self, name: &str, cat: Option<&Node>) -> bool {
         if let Some(Node::Str(id)) = cat
-            && let Some(c) = self.catalogs.iter().find(|c| &c.catalog_id == id) {
-                return c.defines_component(name);
-            }
+            && let Some(c) = self.catalogs.iter().find(|c| &c.catalog_id == id)
+        {
+            return c.defines_component(name);
+        }
         self.catalogs.iter().any(|c| c.defines_component(name))
     }
 
@@ -335,9 +364,10 @@ impl Compiler {
         }
         if let Some(cat) = cat {
             if let Node::Str(id) = cat
-                && let Some(c) = self.catalogs.iter().find(|c| &c.catalog_id == id) {
-                    return c.defines_function(name);
-                }
+                && let Some(c) = self.catalogs.iter().find(|c| &c.catalog_id == id)
+            {
+                return c.defines_function(name);
+            }
             return false;
         }
         self.catalogs.iter().any(|c| c.defines_function(name))
@@ -354,10 +384,16 @@ impl Compiler {
     ) -> Result<(&Catalog, Option<String>), ExpressError> {
         if let Some(cat) = cat {
             let Node::Str(id) = cat else {
-                return Err(verr(format!("{target} catalogId must be a string, got: {cat:?}")));
+                return Err(verr(format!(
+                    "{target} catalogId must be a string, got: {cat:?}"
+                )));
             };
             let h = self.helper_for(id)?;
-            let defined = if component { h.defines_component(name) } else { h.defines_function(name) };
+            let defined = if component {
+                h.defines_component(name)
+            } else {
+                h.defines_function(name)
+            };
             if !defined {
                 return Err(verr(format!(
                     "Unknown {label} '{name}' not defined in catalog '{id}'."
@@ -368,7 +404,13 @@ impl Compiler {
         let matches: Vec<&Catalog> = self
             .catalogs
             .iter()
-            .filter(|c| if component { c.defines_component(name) } else { c.defines_function(name) })
+            .filter(|c| {
+                if component {
+                    c.defines_component(name)
+                } else {
+                    c.defines_function(name)
+                }
+            })
             .collect();
         if matches.len() > 1 {
             return Err(verr(format!(
@@ -376,12 +418,18 @@ impl Compiler {
             )));
         }
         let Some(h) = matches.first() else {
-            return Err(verr(format!("Unknown {label} '{name}' not defined in any catalog.")));
+            return Err(verr(format!(
+                "Unknown {label} '{name}' not defined in any catalog."
+            )));
         };
         Ok((h, self.multi().then(|| h.catalog_id.clone())))
     }
 
-    fn system_function<'c>(&'c self, name: &str, call_has_catalog: bool) -> Result<&'c Catalog, ExpressError> {
+    fn system_function<'c>(
+        &'c self,
+        name: &str,
+        call_has_catalog: bool,
+    ) -> Result<&'c Catalog, ExpressError> {
         let h = &self.catalogs[0];
         if !h.system_functions.contains_key(name) {
             let names: Vec<&String> = h.system_functions.keys().collect();
@@ -413,7 +461,9 @@ impl Compiler {
         let scopes: Vec<&Unit> = units.iter().collect();
         for unit in &scopes {
             match unit {
-                Unit::Delete(id) => out.push(json!({"version": VERSION, "deleteSurface": {"surfaceId": id}})),
+                Unit::Delete(id) => {
+                    out.push(json!({"version": VERSION, "deleteSurface": {"surfaceId": id}}))
+                }
                 Unit::Standalone(call, scope_idx) => {
                     let empty = Symbols::default();
                     let syms = match scope_idx {
@@ -431,7 +481,11 @@ impl Compiler {
         Ok(out)
     }
 
-    fn build_units(&self, stmts: Vec<Stmt>, default_surface: &str) -> Result<Vec<Unit>, ExpressError> {
+    fn build_units(
+        &self,
+        stmts: Vec<Stmt>,
+        default_surface: &str,
+    ) -> Result<Vec<Unit>, ExpressError> {
         let mut units: Vec<Unit> = Vec::new();
         let mut current: Option<usize> = None;
         for st in stmts {
@@ -442,7 +496,9 @@ impl Compiler {
                         current = Some(units.len() - 1);
                     } else if call.name == DELETE_SURFACE {
                         let target = string_call_arg(&call, 0, "surfaceId", DELETE_SURFACE)?
-                            .ok_or_else(|| verr("deleteSurface() requires the id of the surface to delete."))?;
+                            .ok_or_else(|| {
+                                verr("deleteSurface() requires the id of the surface to delete.")
+                            })?;
                         units.push(Unit::Delete(target));
                     } else {
                         units.push(Unit::Standalone(call, current));
@@ -461,7 +517,9 @@ impl Compiler {
                             units.len() - 1
                         }
                     };
-                    let Unit::Scope(scope) = &mut units[idx] else { unreachable!() };
+                    let Unit::Scope(scope) = &mut units[idx] else {
+                        unreachable!()
+                    };
                     if name.starts_with('$') {
                         scope.data.set_last(name, value);
                     } else {
@@ -474,8 +532,8 @@ impl Compiler {
     }
 
     fn open_scope(&self, node: &Call, default_surface: &str) -> Result<Scope, ExpressError> {
-        let surface_id =
-            string_call_arg(node, 0, "surfaceId", SURFACE)?.unwrap_or_else(|| default_surface.to_string());
+        let surface_id = string_call_arg(node, 0, "surfaceId", SURFACE)?
+            .unwrap_or_else(|| default_surface.to_string());
         if let Some(cat) = string_call_arg(node, 1, "catalogId", SURFACE)? {
             if self.multi() {
                 return Err(verr(format!(
@@ -488,18 +546,26 @@ impl Compiler {
             None | Some(Node::Null) => None,
             Some(Node::Bool(b)) => Some(*b),
             Some(other) => {
-                return Err(verr(format!("sendDataModel must be true or false, got: {other:?}")));
+                return Err(verr(format!(
+                    "sendDataModel must be true or false, got: {other:?}"
+                )));
             }
         };
         let is_update = match node.kwarg("update") {
             None | Some(Node::Null) => false,
             Some(Node::Bool(b)) => *b,
-            Some(other) => return Err(verr(format!("update must be true or false, got: {other:?}"))),
+            Some(other) => {
+                return Err(verr(format!(
+                    "update must be true or false, got: {other:?}"
+                )));
+            }
         };
         let mut extensions = None;
         if let Some(ext) = node.kwarg("extensions") {
             if is_update {
-                return Err(verr("surface() with update=true does not accept extensions."));
+                return Err(verr(
+                    "surface() with update=true does not accept extensions.",
+                ));
             }
             extensions = Some(ext.clone());
         }
@@ -517,12 +583,13 @@ impl Compiler {
         ctx.used_ids.clear();
         for (var, node) in &scope.symbols.0 {
             if let Node::Call(c) = node
-                && self.defines_component(&c.name, c.kwarg("catalogId")) {
-                    let id = component_id(var, c)?;
-                    if !ctx.used_ids.insert(id.clone()) {
-                        return Err(verr(format!("Duplicate component ID '{id}'.")));
-                    }
+                && self.defines_component(&c.name, c.kwarg("catalogId"))
+            {
+                let id = component_id(var, c)?;
+                if !ctx.used_ids.insert(id.clone()) {
+                    return Err(verr(format!("Duplicate component ID '{id}'.")));
                 }
+            }
         }
         let mut components: Vec<Value> = Vec::new();
         for (var, node) in &scope.symbols.0 {
@@ -541,7 +608,8 @@ impl Compiler {
             let mut updates = Vec::new();
             for (path, node) in &scope.data.0 {
                 let pointer = to_json_pointer(path);
-                let val = self.compile_value(node, &scope.symbols, ctx, ValueOpts::default(), None)?;
+                let val =
+                    self.compile_value(node, &scope.symbols, ctx, ValueOpts::default(), None)?;
                 if pointer == "/" && !val.is_object() {
                     return Err(verr(format!(
                         "Cannot assign a non-map value to the root data path '$/' (got {val})."
@@ -554,7 +622,9 @@ impl Compiler {
                 if !updates.is_empty() {
                     return Ok(updates);
                 }
-                return Err(ExpressError::Parse("No root component found in the A2UI block.".into()));
+                return Err(ExpressError::Parse(
+                    "No root component found in the A2UI block.".into(),
+                ));
             }
             let mut msgs = vec![json!({"version": VERSION, "updateComponents": {
                 "surfaceId": scope.surface_id, "components": components}})];
@@ -585,14 +655,21 @@ impl Compiler {
         Ok(vec![json!({"version": VERSION, "createSurface": create})])
     }
 
-    fn compile_standalone(&self, mut node: Call, syms: &Symbols, ctx: &mut Ctx) -> Result<Value, ExpressError> {
+    fn compile_standalone(
+        &self,
+        mut node: Call,
+        syms: &Symbols,
+        ctx: &mut Ctx,
+    ) -> Result<Value, ExpressError> {
         ctx.call_counter += 1;
         let mut fcid = format!("call_{}", ctx.call_counter);
         if let Some(explicit) = node.remove_kwarg("functionCallId") {
             match explicit {
                 Node::Str(s) if !s.is_empty() => fcid = s,
                 other => {
-                    return Err(verr(format!("functionCallId must be a non-empty string, got: {other:?}")));
+                    return Err(verr(format!(
+                        "functionCallId must be a non-empty string, got: {other:?}"
+                    )));
                 }
             }
         }
@@ -602,7 +679,8 @@ impl Compiler {
                 node.name
             )));
         }
-        let compiled = self.compile_value(&Node::Call(node), syms, ctx, ValueOpts::default(), None)?;
+        let compiled =
+            self.compile_value(&Node::Call(node), syms, ctx, ValueOpts::default(), None)?;
         let Some(obj) = compiled.as_object().filter(|o| o.contains_key(CALL_KEY)) else {
             return Err(verr(format!(
                 "Standalone statement did not compile to a valid function call: {compiled}"
@@ -621,13 +699,20 @@ impl Compiler {
             .and_then(|id| self.catalogs.iter().find(|c| c.catalog_id == id))
             .and_then(|c| c.functions.get(fname))
         {
-            let callers = schema.get("allowedCallers").and_then(|v| v.as_str()).unwrap_or("rendererOnly");
+            let callers = schema
+                .get("allowedCallers")
+                .and_then(|v| v.as_str())
+                .unwrap_or("rendererOnly");
             if callers == "rendererOnly" {
                 return Err(verr(format!(
                     "Function '{fname}' is rendererOnly, so an agent cannot call it with callRendererFunction."
                 )));
             }
-            if schema.get("requiresUserActivation").and_then(|v| v.as_bool()) == Some(true) {
+            if schema
+                .get("requiresUserActivation")
+                .and_then(|v| v.as_bool())
+                == Some(true)
+            {
                 return Err(verr(format!(
                     "Function '{fname}' requires user activation, so an agent cannot call it with callRendererFunction."
                 )));
@@ -654,14 +739,22 @@ impl Compiler {
             if !seen.insert(name.clone()) {
                 return Err(verr(format!("Variable '{name}' refers to itself.")));
             }
-            cur = syms
-                .get(name)
-                .ok_or_else(|| verr(format!("Undefined variable '{name}' in {VERSION} expression.")))?;
+            cur = syms.get(name).ok_or_else(|| {
+                verr(format!(
+                    "Undefined variable '{name}' in {VERSION} expression."
+                ))
+            })?;
         }
         Ok(cur)
     }
 
-    fn check_extensions_ast(&self, node: &Node, syms: &Symbols, target: &str, seen: &HashSet<String>) -> Result<(), ExpressError> {
+    fn check_extensions_ast(
+        &self,
+        node: &Node,
+        syms: &Symbols,
+        target: &str,
+        seen: &HashSet<String>,
+    ) -> Result<(), ExpressError> {
         let mut s2 = seen.clone();
         let resolved = self.resolve_ast_var(node, syms, &mut s2)?;
         match resolved {
@@ -678,10 +771,18 @@ impl Compiler {
             Node::Call(c) => {
                 let cat = c.kwarg("catalogId");
                 if self.defines_component(&c.name, cat) {
-                    return Err(verr(format!("{target} extensions cannot contain component '{}'.", c.name)));
+                    return Err(verr(format!(
+                        "{target} extensions cannot contain component '{}'.",
+                        c.name
+                    )));
                 }
-                if ["Event", "_template", SURFACE, DELETE_SURFACE].contains(&c.name.as_str()) && cat.is_none() {
-                    return Err(verr(format!("{target} extensions cannot contain '{}()'.", c.name)));
+                if ["Event", "_template", SURFACE, DELETE_SURFACE].contains(&c.name.as_str())
+                    && cat.is_none()
+                {
+                    return Err(verr(format!(
+                        "{target} extensions cannot contain '{}()'.",
+                        c.name
+                    )));
                 }
                 for a in &c.args {
                     self.check_extensions_ast(a, syms, target, seen)?;
@@ -695,27 +796,47 @@ impl Compiler {
         Ok(())
     }
 
-    fn compile_extensions(&self, raw: &Node, syms: &Symbols, target: &str, ctx: &mut Ctx) -> Result<Value, ExpressError> {
+    fn compile_extensions(
+        &self,
+        raw: &Node,
+        syms: &Symbols,
+        target: &str,
+        ctx: &mut Ctx,
+    ) -> Result<Value, ExpressError> {
         let top = self.resolve_ast_var(raw, syms, &mut HashSet::new())?;
         if !matches!(top, Node::Map(_)) {
-            return Err(verr(format!("{target} extensions must be a map, got: {top:?}")));
+            return Err(verr(format!(
+                "{target} extensions must be a map, got: {top:?}"
+            )));
         }
         self.check_extensions_ast(top, syms, target, &HashSet::new())?;
         let compiled = self.compile_value(raw, syms, ctx, ValueOpts::default(), None)?;
         let Some(obj) = compiled.as_object() else {
-            return Err(verr(format!("{target} extensions must be a map, got: {compiled}")));
+            return Err(verr(format!(
+                "{target} extensions must be a map, got: {compiled}"
+            )));
         };
         for k in obj.keys() {
             if !is_uax31_identifier(k) {
-                return Err(verr(format!("{target} extension key {k:?} is not a valid UAX 31 identifier.")));
+                return Err(verr(format!(
+                    "{target} extension key {k:?} is not a valid UAX 31 identifier."
+                )));
             }
         }
         Ok(compiled)
     }
 
     /// Compiles a variable's value into a component, or None if it is not one.
-    fn compile_ast_node(&self, var: &str, node: &Node, syms: &Symbols, ctx: &mut Ctx) -> Result<Option<Value>, ExpressError> {
-        let Node::Call(call) = node else { return Ok(None) };
+    fn compile_ast_node(
+        &self,
+        var: &str,
+        node: &Node,
+        syms: &Symbols,
+        ctx: &mut Ctx,
+    ) -> Result<Option<Value>, ExpressError> {
+        let Node::Call(call) = node else {
+            return Ok(None);
+        };
         let name = call.name.as_str();
         let mut kwargs = call.kwargs.clone();
         if name.starts_with('@') {
@@ -732,8 +853,13 @@ impl Compiler {
         {
             return Ok(None);
         }
-        let (cat, write_cat) =
-            self.resolve(true, name, cat_node.as_ref(), &format!("Component '{name}'"), "component")?;
+        let (cat, write_cat) = self.resolve(
+            true,
+            name,
+            cat_node.as_ref(),
+            &format!("Component '{name}'"),
+            "component",
+        )?;
         let properties = cat.component_properties(name).to_vec();
         let comp_id = component_id(var, call)?;
         kwargs.retain(|(k, _)| k != "id");
@@ -752,15 +878,21 @@ impl Compiler {
             comp.insert("@catalogId".into(), json!(id));
         }
         if let Some(ext) = &raw_extensions {
-            let compiled = self.compile_extensions(ext, syms, &format!("Component '{name}'"), ctx)?;
+            let compiled =
+                self.compile_extensions(ext, syms, &format!("Component '{name}'"), ctx)?;
             comp.insert("@metadata".into(), json!({"extensions": compiled}));
         }
 
         // A component that declares its own non-CheckRule `checks` property
         // takes it as an ordinary parameter.
-        let checks_custom = cat.custom_envelope(name).is_some_and(|c| c.contains("checks"));
-        let non_check: Vec<String> =
-            properties.iter().filter(|p| checks_custom || *p != "checks").cloned().collect();
+        let checks_custom = cat
+            .custom_envelope(name)
+            .is_some_and(|c| c.contains("checks"));
+        let non_check: Vec<String> = properties
+            .iter()
+            .filter(|p| checks_custom || *p != "checks")
+            .cloned()
+            .collect();
         let mut raw_checks: Vec<Node> = Vec::new();
         let mut pos_args: Vec<&Node> = Vec::new();
         for a in &call.args {
@@ -799,7 +931,8 @@ impl Compiler {
                     if later.len() == 1 {
                         let target = later[0];
                         if (prop_idx..target).all(|i| {
-                            !required.contains(&non_check[i]) && cat.property_enum(name, &non_check[i]).is_some()
+                            !required.contains(&non_check[i])
+                                && cat.property_enum(name, &non_check[i]).is_some()
                         }) {
                             prop_idx = target;
                             moved = true;
@@ -854,42 +987,51 @@ impl Compiler {
                 parent_prop: Some(prop),
                 list_index: None,
                 allow_component_ref: ptype == Some(RefType::Child),
-                allow_list_component_refs: ptype == Some(RefType::ChildList) && matches!(arg, Node::Array(_)),
+                allow_list_component_refs: ptype == Some(RefType::ChildList)
+                    && matches!(arg, Node::Array(_)),
             };
             let slot = schema.clone().map(|s| Slot { schema: s, cat });
             let mut mapped = self.compile_value(arg, syms, ctx, opts, slot)?;
             if let Some(s) = &schema
-                && !schema_allows_databinding(s) {
-                    if has_databinding(arg, syms, &HashSet::new()) {
-                        return Err(verr(format!(
-                            "Property '{prop}' of component '{name}' does not accept a data binding."
-                        )));
-                    }
-                    if let Value::Array(items) = &mapped
-                        && schema_expects_option_objects(s) {
-                            mapped = Value::Array(
-                                items
-                                    .iter()
-                                    .map(|o| match o {
-                                        Value::String(st) => json!({"label": st, "value": st}),
-                                        other => other.clone(),
-                                    })
-                                    .collect(),
-                            );
-                        }
-                }
-            if let Some(allowed) = cat.property_enum(name, prop)
-                && !mapped.is_object() && !mapped.is_array() && !allowed.contains(&mapped) {
+                && !schema_allows_databinding(s)
+            {
+                if has_databinding(arg, syms, &HashSet::new()) {
                     return Err(verr(format!(
-                        "Value '{mapped}' is not a valid enum choice for property '{prop}' of component '{name}'. Allowed values are: {allowed:?}"
+                        "Property '{prop}' of component '{name}' does not accept a data binding."
                     )));
                 }
+                if let Value::Array(items) = &mapped
+                    && schema_expects_option_objects(s)
+                {
+                    mapped = Value::Array(
+                        items
+                            .iter()
+                            .map(|o| match o {
+                                Value::String(st) => json!({"label": st, "value": st}),
+                                other => other.clone(),
+                            })
+                            .collect(),
+                    );
+                }
+            }
+            if let Some(allowed) = cat.property_enum(name, prop)
+                && !mapped.is_object()
+                && !mapped.is_array()
+                && !allowed.contains(&mapped)
+            {
+                return Err(verr(format!(
+                    "Value '{mapped}' is not a valid enum choice for property '{prop}' of component '{name}'. Allowed values are: {allowed:?}"
+                )));
+            }
             if prop == "value" && resolves_to_path(arg, syms) {
                 sibling_value_path = Some(mapped.clone());
             }
             comp.insert(prop.clone(), mapped);
         }
-        if !raw_checks.is_empty() && !properties.iter().any(|p| p == "checks") && !cat.is_checkable(name) {
+        if !raw_checks.is_empty()
+            && !properties.iter().any(|p| p == "checks")
+            && !cat.is_checkable(name)
+        {
             return Err(verr(format!(
                 "Component '{name}' does not declare a 'checks' property, so it cannot take checks."
             )));
@@ -909,7 +1051,9 @@ impl Compiler {
         }
         ctx.active_value_path = None;
         for req in &required {
-            if !comp.contains_key(req) && (!(req == "checks" || req == "@checks") || (checks_custom && req == "checks")) {
+            if !comp.contains_key(req)
+                && (!(req == "checks" || req == "@checks") || (checks_custom && req == "checks"))
+            {
                 return Err(verr(format!(
                     "Component '{name}' missing required property '{req}'."
                 )));
@@ -919,32 +1063,52 @@ impl Compiler {
         Ok(Some(Value::Object(comp)))
     }
 
-    fn compile_check(&self, rc: &Check, syms: &Symbols, ctx: &mut Ctx, is_action: bool) -> Result<(Value, String), ExpressError> {
+    fn compile_check(
+        &self,
+        rc: &Check,
+        syms: &Symbols,
+        ctx: &mut Ctx,
+        is_action: bool,
+    ) -> Result<(Value, String), ExpressError> {
         let name = &rc.name;
         let mut explicit: Vec<&Node> = Vec::new();
         let mut chk_cat: Option<Node> = None;
         for a in &rc.args {
             if let Node::Map(entries) = a
-                && let Some((_, cid)) = entries.iter().find(|(k, _)| k == "catalogId") {
-                    let others: Vec<&String> = entries.iter().map(|(k, _)| k).filter(|k| *k != "catalogId").collect();
-                    if !others.is_empty() {
-                        return Err(verr(format!(
-                            "Unsupported key(s) in check options for '?{name}': {others:?}. Only 'catalogId' is allowed."
-                        )));
-                    }
-                    if matches!(cid, Node::Null) {
-                        return Err(verr(format!("Check '{name}' catalogId must be a string, got: None")));
-                    }
-                    if chk_cat.as_ref().is_some_and(|c| c != cid) {
-                        return Err(verr(format!("Check '?{name}' specifies conflicting catalogId values.")));
-                    }
-                    chk_cat = Some(cid.clone());
-                    continue;
+                && let Some((_, cid)) = entries.iter().find(|(k, _)| k == "catalogId")
+            {
+                let others: Vec<&String> = entries
+                    .iter()
+                    .map(|(k, _)| k)
+                    .filter(|k| *k != "catalogId")
+                    .collect();
+                if !others.is_empty() {
+                    return Err(verr(format!(
+                        "Unsupported key(s) in check options for '?{name}': {others:?}. Only 'catalogId' is allowed."
+                    )));
                 }
+                if matches!(cid, Node::Null) {
+                    return Err(verr(format!(
+                        "Check '{name}' catalogId must be a string, got: None"
+                    )));
+                }
+                if chk_cat.as_ref().is_some_and(|c| c != cid) {
+                    return Err(verr(format!(
+                        "Check '?{name}' specifies conflicting catalogId values."
+                    )));
+                }
+                chk_cat = Some(cid.clone());
+                continue;
+            }
             explicit.push(a);
         }
-        let (cat, write_cat) =
-            self.resolve(false, name, chk_cat.as_ref(), &format!("Check '{name}'"), "check function")?;
+        let (cat, write_cat) = self.resolve(
+            false,
+            name,
+            chk_cat.as_ref(),
+            &format!("Check '{name}'"),
+            "check function",
+        )?;
         let props = cat.function_properties(name).to_vec();
         let mut cap = name.chars();
         let mut message = match cap.next() {
@@ -955,11 +1119,10 @@ impl Compiler {
         let mut injected = false;
         if props.first().map(|p| p.as_str()) == Some("value") {
             let explicit_binding = matches!(explicit.first(), Some(Node::Path(_)));
-            if !explicit_binding
-                && let Some(v) = &ctx.active_value_path {
-                    args.insert("value".into(), v.clone());
-                    injected = true;
-                }
+            if !explicit_binding && let Some(v) = &ctx.active_value_path {
+                args.insert("value".into(), v.clone());
+                injected = true;
+            }
         }
         let start = usize::from(injected);
         for (i, a) in explicit.iter().enumerate() {
@@ -978,14 +1141,17 @@ impl Compiler {
                     .and_then(|s| s.get("type"))
                     .and_then(|t| t.as_str())
                     .is_some_and(|t| ["integer", "number", "boolean"].contains(&t))
-                {
-                    message = s.clone();
-                    break;
-                }
+            {
+                message = s.clone();
+                break;
+            }
             if matches!(a, Node::Skipped) {
                 continue;
             }
-            let opts = ValueOpts { is_action, ..Default::default() };
+            let opts = ValueOpts {
+                is_action,
+                ..Default::default()
+            };
             args.insert(prop.clone(), self.compile_value(a, syms, ctx, opts, None)?);
         }
         let mut cond = Map::new();
@@ -997,7 +1163,12 @@ impl Compiler {
         Ok((Value::Object(cond), message))
     }
 
-    fn compile_event(&self, call: &Call, syms: &Symbols, ctx: &mut Ctx) -> Result<Value, ExpressError> {
+    fn compile_event(
+        &self,
+        call: &Call,
+        syms: &Symbols,
+        ctx: &mut Ctx,
+    ) -> Result<Value, ExpressError> {
         if call.args.len() > 2 {
             return Err(verr(format!(
                 "Event accepts at most 2 positional arguments (name, context), got {}.",
@@ -1070,14 +1241,17 @@ impl Compiler {
             Node::Var(name) => {
                 let Some(sym) = syms.get(name) else {
                     if !o.allow_component_ref {
-                        return Err(verr(format!("Variable '{name}' is not assigned in surface.")));
+                        return Err(verr(format!(
+                            "Variable '{name}' is not assigned in surface."
+                        )));
                     }
                     return Ok(json!(name));
                 };
                 if let Node::Call(c) = sym
-                    && self.defines_component(&c.name, c.kwarg("catalogId")) {
-                        return Ok(json!(component_id(name, c)?));
-                    }
+                    && self.defines_component(&c.name, c.kwarg("catalogId"))
+                {
+                    return Ok(json!(component_id(name, c)?));
+                }
                 if !ctx.resolving.insert(name.clone()) {
                     return Err(verr(format!(
                         "Variable '{name}' refers to itself through its own value."
@@ -1100,25 +1274,39 @@ impl Compiler {
                 let mut out = Map::new();
                 for (k, v) in entries {
                     let entry_slot = slot.as_ref().and_then(|s| {
-                        s.cat.resolve_at(&s.schema, Some(k)).map(|schema| Slot { schema, cat: s.cat })
+                        s.cat
+                            .resolve_at(&s.schema, Some(k))
+                            .map(|schema| Slot { schema, cat: s.cat })
                     });
                     let rt = entry_slot.as_ref().and_then(|s| schema_ref_type(&s.schema));
                     let opts = ValueOpts {
-                        is_action: o.is_action || entry_slot.as_ref().is_some_and(|s| is_action_slot(&s.schema)),
+                        is_action: o.is_action
+                            || entry_slot
+                                .as_ref()
+                                .is_some_and(|s| is_action_slot(&s.schema)),
                         allow_component_ref: rt == Some(RefType::Child),
-                        allow_list_component_refs: rt == Some(RefType::ChildList) && matches!(v, Node::Array(_)),
+                        allow_list_component_refs: rt == Some(RefType::ChildList)
+                            && matches!(v, Node::Array(_)),
                         ..Default::default()
                     };
-                    out.insert(k.clone(), self.compile_value(v, syms, ctx, opts, entry_slot)?);
+                    out.insert(
+                        k.clone(),
+                        self.compile_value(v, syms, ctx, opts, entry_slot)?,
+                    );
                 }
                 Ok(Value::Object(out))
             }
             Node::Array(items) => {
                 let item_slot = slot.as_ref().and_then(|s| {
-                    s.cat.resolve_at(&s.schema, None).map(|schema| Slot { schema, cat: s.cat })
+                    s.cat
+                        .resolve_at(&s.schema, None)
+                        .map(|schema| Slot { schema, cat: s.cat })
                 });
                 let rt = item_slot.as_ref().and_then(|s| schema_ref_type(&s.schema));
-                let is_action = o.is_action || item_slot.as_ref().is_some_and(|s| is_action_slot(&s.schema));
+                let is_action = o.is_action
+                    || item_slot
+                        .as_ref()
+                        .is_some_and(|s| is_action_slot(&s.schema));
                 let mut out = Vec::with_capacity(items.len());
                 for (i, it) in items.iter().enumerate() {
                     let opts = ValueOpts {
@@ -1126,7 +1314,8 @@ impl Compiler {
                         parent_id: o.parent_id,
                         parent_prop: o.parent_prop,
                         list_index: Some(i),
-                        allow_component_ref: o.allow_list_component_refs || rt == Some(RefType::Child),
+                        allow_component_ref: o.allow_list_component_refs
+                            || rt == Some(RefType::Child),
                         allow_list_component_refs: false,
                     };
                     out.push(self.compile_value(it, syms, ctx, opts, item_slot.clone())?);
@@ -1140,15 +1329,31 @@ impl Compiler {
         }
     }
 
-    fn compile_call(&self, c: &Call, syms: &Symbols, ctx: &mut Ctx, o: ValueOpts) -> Result<Value, ExpressError> {
+    fn compile_call(
+        &self,
+        c: &Call,
+        syms: &Symbols,
+        ctx: &mut Ctx,
+        o: ValueOpts,
+    ) -> Result<Value, ExpressError> {
         let name = c.name.as_str();
         if name == "_template" {
             if c.args.len() < 2 {
                 return Err(ExpressError::Parse(
-                    "_template helper requires exactly 2 arguments: path and templateComponent.".into(),
+                    "_template helper requires exactly 2 arguments: path and templateComponent."
+                        .into(),
                 ));
             }
-            let path_val = self.compile_value(&c.args[0], syms, ctx, ValueOpts { is_action: o.is_action, ..Default::default() }, None)?;
+            let path_val = self.compile_value(
+                &c.args[0],
+                syms,
+                ctx,
+                ValueOpts {
+                    is_action: o.is_action,
+                    ..Default::default()
+                },
+                None,
+            )?;
             let Some(path) = binding_path(&path_val) else {
                 return Err(ExpressError::Parse(format!(
                     "The first argument to _template must be a dynamic data binding path (prefixed by $), got: {:?}",
@@ -1159,7 +1364,11 @@ impl Compiler {
                 &c.args[1],
                 syms,
                 ctx,
-                ValueOpts { is_action: o.is_action, allow_component_ref: true, ..Default::default() },
+                ValueOpts {
+                    is_action: o.is_action,
+                    allow_component_ref: true,
+                    ..Default::default()
+                },
                 None,
             )?;
             return Ok(json!({"path": path, "componentId": comp_id}));
@@ -1175,7 +1384,11 @@ impl Compiler {
             if !args.is_empty() {
                 expr.insert("args".into(), Value::Object(args));
             }
-            return Ok(if o.is_action { json!({"functionCall": expr}) } else { Value::Object(expr) });
+            return Ok(if o.is_action {
+                json!({"functionCall": expr})
+            } else {
+                Value::Object(expr)
+            });
         }
         let mut c2 = c.clone();
         let cat_node = c2.remove_kwarg("catalogId");
@@ -1205,8 +1418,13 @@ impl Compiler {
             }
             return Ok(json!(inline_id));
         }
-        let (cat, write_cat) =
-            self.resolve(false, name, cat_node.as_ref(), &format!("Call '{name}'"), "function")?;
+        let (cat, write_cat) = self.resolve(
+            false,
+            name,
+            cat_node.as_ref(),
+            &format!("Call '{name}'"),
+            "function",
+        )?;
         let args = self.compile_call_args(cat, name, &c2, syms, ctx, o.is_action)?;
         let mut expr = Map::new();
         expr.insert(CALL_KEY.into(), json!(name));
@@ -1214,7 +1432,11 @@ impl Compiler {
             expr.insert("catalogId".into(), json!(id));
         }
         expr.insert("args".into(), Value::Object(args));
-        Ok(if o.is_action { json!({"functionCall": expr}) } else { Value::Object(expr) })
+        Ok(if o.is_action {
+            json!({"functionCall": expr})
+        } else {
+            Value::Object(expr)
+        })
     }
 
     fn compile_call_args(
@@ -1228,7 +1450,10 @@ impl Compiler {
     ) -> Result<Map<String, Value>, ExpressError> {
         let props = cat.function_properties(name).to_vec();
         let mut out = Map::new();
-        let opts = ValueOpts { is_action, ..Default::default() };
+        let opts = ValueOpts {
+            is_action,
+            ..Default::default()
+        };
         for (i, a) in c.args.iter().enumerate() {
             if i >= props.len() || matches!(a, Node::Skipped) {
                 continue;
@@ -1246,7 +1471,9 @@ impl Compiler {
                 )));
             }
             if out.contains_key(k) {
-                return Err(verr(format!("Duplicate parameter '{k}' for function '{name}'.")));
+                return Err(verr(format!(
+                    "Duplicate parameter '{k}' for function '{name}'."
+                )));
             }
             if matches!(v, Node::Skipped) {
                 continue;

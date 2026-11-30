@@ -18,13 +18,17 @@ fn frankfurter_url() -> String {
 }
 
 pub fn charts_catalog() -> Catalog {
-    let doc: Value = serde_json::from_str(include_str!("charts_catalog_v1_0.json")).expect("charts catalog JSON");
+    let doc: Value = serde_json::from_str(include_str!("charts_catalog_v1_0.json"))
+        .expect("charts catalog JSON");
     Catalog::from_json(&doc).expect("charts catalog loads")
 }
 
 /// Model output is untrusted: accept only a three-letter ISO 4217 code.
 fn code(args: &Map<String, Value>, key: &str) -> Result<String, String> {
-    let raw = args.get(key).and_then(|v| v.as_str()).ok_or(format!("{key} is required"))?;
+    let raw = args
+        .get(key)
+        .and_then(|v| v.as_str())
+        .ok_or(format!("{key} is required"))?;
     let c = raw.trim().to_uppercase();
     if c.len() == 3 && c.chars().all(|ch| ch.is_ascii_uppercase()) {
         Ok(c)
@@ -73,17 +77,29 @@ fn rate_card(args: &Map<String, Value>) -> Result<UiNode, String> {
     let (src, dst) = (code(args, "currency_from")?, code(args, "currency_to")?);
     let amount = args.get("amount").and_then(|v| v.as_f64()).unwrap_or(1.0);
     let data = get_json("latest", &src, &dst)?;
-    let rate = data["rates"][&dst].as_f64().ok_or("rate missing from API response")?;
+    let rate = data["rates"][&dst]
+        .as_f64()
+        .ok_or("rate missing from API response")?;
     let date = data["date"].as_str().unwrap_or("latest");
     Ok(UiNode::new("Card", BASIC_ID).child(
         "child",
         UiNode::new("Column", BASIC_ID).children(
             "children",
             vec![
-                text(format!("### {} {src} = {} {dst}", thousands(amount), thousands(amount * rate)), None),
+                text(
+                    format!(
+                        "### {} {src} = {} {dst}",
+                        thousands(amount),
+                        thousands(amount * rate)
+                    ),
+                    None,
+                ),
                 text(format!("1 {src} = {rate:.5} {dst}"), None),
                 UiNode::new("Divider", BASIC_ID),
-                text(format!("ECB reference rate for {date} (Frankfurter API)"), Some("caption")),
+                text(
+                    format!("ECB reference rate for {date} (Frankfurter API)"),
+                    Some("caption"),
+                ),
             ],
         ),
     ))
@@ -91,10 +107,16 @@ fn rate_card(args: &Map<String, Value>) -> Result<UiNode, String> {
 
 fn rate_history_chart(args: &Map<String, Value>) -> Result<UiNode, String> {
     let (src, dst) = (code(args, "currency_from")?, code(args, "currency_to")?);
-    let days = args.get("days").and_then(|v| v.as_f64()).unwrap_or(30.0).clamp(7.0, 365.0) as i64;
+    let days = args
+        .get("days")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(30.0)
+        .clamp(7.0, 365.0) as i64;
     let start = (chrono::Utc::now().date_naive() - chrono::Duration::days(days)).to_string();
     let data = get_json(&format!("{start}.."), &src, &dst)?;
-    let rates = data["rates"].as_object().ok_or("rates missing from API response")?;
+    let rates = data["rates"]
+        .as_object()
+        .ok_or("rates missing from API response")?;
     let mut series: Vec<(&String, f64)> = rates
         .iter()
         .filter_map(|(d, r)| r[&dst].as_f64().map(|v| (d, v)))
@@ -123,7 +145,10 @@ fn rate_history_chart(args: &Map<String, Value>) -> Result<UiNode, String> {
                     .prop("title", title)
                     .prop("labels", labels)
                     .prop("values", values),
-                text(format!("Low {lo:.5} · High {hi:.5} · Latest {last:.5}"), Some("caption")),
+                text(
+                    format!("Low {lo:.5} · High {hi:.5} · Latest {last:.5}"),
+                    Some("caption"),
+                ),
             ],
         ),
     ))
@@ -135,9 +160,24 @@ pub fn macros() -> Vec<Macro> {
             name: "RateCard",
             description: "Card with the live exchange rate and a converted amount. The server looks up the rate, so do not pass rate figures.",
             params: vec![
-                MacroParam { name: "currency_from", json_type: "string", description: "ISO 4217 code to convert from, such as \"USD\".", required: true },
-                MacroParam { name: "currency_to", json_type: "string", description: "ISO 4217 code to convert to, such as \"EUR\".", required: true },
-                MacroParam { name: "amount", json_type: "number", description: "Amount of currency_from to convert. Defaults to 1.", required: false },
+                MacroParam {
+                    name: "currency_from",
+                    json_type: "string",
+                    description: "ISO 4217 code to convert from, such as \"USD\".",
+                    required: true,
+                },
+                MacroParam {
+                    name: "currency_to",
+                    json_type: "string",
+                    description: "ISO 4217 code to convert to, such as \"EUR\".",
+                    required: true,
+                },
+                MacroParam {
+                    name: "amount",
+                    json_type: "number",
+                    description: "Amount of currency_from to convert. Defaults to 1.",
+                    required: false,
+                },
             ],
             expand: rate_card,
         },
@@ -145,9 +185,24 @@ pub fn macros() -> Vec<Macro> {
             name: "RateHistoryChart",
             description: "Card with a line chart of the exchange rate history. The server fetches the history, so do not pass dates or rate values.",
             params: vec![
-                MacroParam { name: "currency_from", json_type: "string", description: "ISO 4217 code of the base currency, such as \"USD\".", required: true },
-                MacroParam { name: "currency_to", json_type: "string", description: "ISO 4217 code of the quote currency, such as \"EUR\".", required: true },
-                MacroParam { name: "days", json_type: "integer", description: "Number of calendar days of history, from 7 to 365. Defaults to 30.", required: false },
+                MacroParam {
+                    name: "currency_from",
+                    json_type: "string",
+                    description: "ISO 4217 code of the base currency, such as \"USD\".",
+                    required: true,
+                },
+                MacroParam {
+                    name: "currency_to",
+                    json_type: "string",
+                    description: "ISO 4217 code of the quote currency, such as \"EUR\".",
+                    required: true,
+                },
+                MacroParam {
+                    name: "days",
+                    json_type: "integer",
+                    description: "Number of calendar days of history, from 7 to 365. Defaults to 30.",
+                    required: false,
+                },
             ],
             expand: rate_history_chart,
         },
@@ -167,7 +222,11 @@ pub static PIPELINE: LazyLock<A2uiPipeline> = LazyLock::new(|| {
     let expander = MacroExpander::new(macros());
     let mut inference = base.clone();
     inference.push(expander.sidecar_catalog());
-    A2uiPipeline { base, compiler: Compiler::new(inference), expander }
+    A2uiPipeline {
+        base,
+        compiler: Compiler::new(inference),
+        expander,
+    }
 });
 
 /// The A2UI part of the system prompt.

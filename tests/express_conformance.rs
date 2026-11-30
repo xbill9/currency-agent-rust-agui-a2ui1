@@ -7,7 +7,8 @@
 //! other case must pass.
 
 use currency_agent::express::{
-    Catalog, Compiler, ExpressError, Part, RawPart, has_format_content, parse_response, unwrap, wrap,
+    Catalog, Compiler, ExpressError, Part, RawPart, has_format_content, parse_response, unwrap,
+    wrap,
 };
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -68,20 +69,31 @@ fn make_compiler(args: &Value) -> Result<Compiler, ExpressError> {
 }
 
 fn error_matches(err: &ExpressError, expect: &Value) -> Result<(), String> {
-    let cat = expect.get("category").and_then(|c| c.as_str()).unwrap_or("");
+    let cat = expect
+        .get("category")
+        .and_then(|c| c.as_str())
+        .unwrap_or("");
     if err.category() != cat {
         return Err(format!("expected {cat}, got {err}"));
     }
     if let Some(msg) = expect.get("message").and_then(|m| m.as_str())
-        && !err.message().contains(msg) {
-            return Err(format!("expected message containing {msg:?}, got {:?}", err.message()));
-        }
+        && !err.message().contains(msg)
+    {
+        return Err(format!(
+            "expected message containing {msg:?}, got {:?}",
+            err.message()
+        ));
+    }
     Ok(())
 }
 
 fn delete_pointer(v: &mut Value, pointer: &str) {
     let (parent, last) = pointer.rsplit_once('/').unwrap();
-    let target = if parent.is_empty() { Some(v) } else { v.pointer_mut(parent) };
+    let target = if parent.is_empty() {
+        Some(v)
+    } else {
+        v.pointer_mut(parent)
+    };
     match target {
         Some(Value::Object(m)) => {
             m.shift_remove(last);
@@ -99,9 +111,13 @@ fn delete_pointer(v: &mut Value, pointer: &str) {
 fn json_eq(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
-        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| json_eq(p, q)),
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| json_eq(p, q))
+        }
         (Value::Object(x), Value::Object(y)) => {
-            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| json_eq(v, w)))
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|w| json_eq(v, w)))
         }
         _ => a == b,
     }
@@ -142,8 +158,14 @@ fn raw_parts_json(parts: &[RawPart]) -> Value {
             .iter()
             .map(|p| match p {
                 RawPart::Text(t) => json!({"text": t}),
-                RawPart::A2ui { raw, is_final: true } => json!({"a2ui_raw": raw}),
-                RawPart::A2ui { raw, is_final: false } => json!({"a2ui_raw": raw, "is_final": false}),
+                RawPart::A2ui {
+                    raw,
+                    is_final: true,
+                } => json!({"a2ui_raw": raw}),
+                RawPart::A2ui {
+                    raw,
+                    is_final: false,
+                } => json!({"a2ui_raw": raw, "is_final": false}),
             })
             .collect(),
     )
@@ -174,26 +196,37 @@ fn run_response(case: &Value) -> Result<(), String> {
             }
             let exp = case["expect"].as_array().unwrap();
             let has_any = exp.iter().any(|p| p.get("a2ui_raw").is_some());
-            let has_complete = exp
-                .iter()
-                .any(|p| p.get("a2ui_raw").is_some() && p.get("is_final").and_then(|f| f.as_bool()).unwrap_or(true));
-            if has_format_content(input, false) != has_any || has_format_content(input, true) != has_complete {
+            let has_complete = exp.iter().any(|p| {
+                p.get("a2ui_raw").is_some()
+                    && p.get("is_final").and_then(|f| f.as_bool()).unwrap_or(true)
+            });
+            if has_format_content(input, false) != has_any
+                || has_format_content(input, true) != has_complete
+            {
                 return Err("has_format_content disagrees with unwrap".into());
             }
             Ok(())
         }
         "has_format_content" => {
-            let complete = args.get("complete").and_then(|c| c.as_bool()).unwrap_or(false);
+            let complete = args
+                .get("complete")
+                .and_then(|c| c.as_bool())
+                .unwrap_or(false);
             let got = has_format_content(input, complete);
-            if Some(got) == case["expect"].as_bool() { Ok(()) } else { Err(format!("got {got}")) }
+            if Some(got) == case["expect"].as_bool() {
+                Ok(())
+            } else {
+                Err(format!("got {got}"))
+            }
         }
         "wrap" => {
             let parts = parts_from_json(&case["parts"]);
             let out = wrap(&parts);
             if let Some(e) = case.get("expect_output").and_then(|e| e.as_str())
-                && out != e {
-                    return Err(format!("got {out:?}, expect {e:?}"));
-                }
+                && out != e
+            {
+                return Err(format!("got {out:?}, expect {e:?}"));
+            }
             if let Some(Value::Array(frags)) = case.get("expect_contains") {
                 for f in frags {
                     if !out.contains(f.as_str().unwrap()) {
@@ -201,14 +234,19 @@ fn run_response(case: &Value) -> Result<(), String> {
                     }
                 }
             }
-            if case.get("expect_round_trip").and_then(|r| r.as_bool()) == Some(true) && unwrap(&out) != parts {
+            if case.get("expect_round_trip").and_then(|r| r.as_bool()) == Some(true)
+                && unwrap(&out) != parts
+            {
                 return Err("round trip changed the parts".into());
             }
             Ok(())
         }
         "parse_response" => {
             let compiler = make_compiler(args).map_err(|e| format!("catalog: {e}"))?;
-            let wrapped = args.get("wrapped").and_then(|w| w.as_bool()).unwrap_or(true);
+            let wrapped = args
+                .get("wrapped")
+                .and_then(|w| w.as_bool())
+                .unwrap_or(true);
             let res = parse_response(&compiler, input, wrapped, "default_surface");
             if let Some(expect_err) = case.get("expect_error") {
                 return match res {
@@ -225,7 +263,11 @@ fn run_response(case: &Value) -> Result<(), String> {
                     })
                     .collect(),
             );
-            if json_eq(&got, &case["expect"]) { Ok(()) } else { Err(format!("\n  got:    {got}\n  expect: {}", case["expect"])) }
+            if json_eq(&got, &case["expect"]) {
+                Ok(())
+            } else {
+                Err(format!("\n  got:    {got}\n  expect: {}", case["expect"]))
+            }
         }
         other => Err(format!("unknown action {other}")),
     }
@@ -237,8 +279,8 @@ fn run_suite(file: &str, runner: fn(&Value) -> Result<(), String>) -> (usize, us
     let mut failures = Vec::new();
     for case in &cases {
         let name = case["name"].as_str().unwrap();
-        let result = std::panic::catch_unwind(|| runner(case))
-            .unwrap_or_else(|_| Err("panicked".into()));
+        let result =
+            std::panic::catch_unwind(|| runner(case)).unwrap_or_else(|_| Err("panicked".into()));
         match result {
             Ok(()) => pass += 1,
             Err(why) => {
@@ -252,18 +294,30 @@ fn run_suite(file: &str, runner: fn(&Value) -> Result<(), String>) -> (usize, us
             }
         }
     }
-    println!("{file}: {pass}/{} passed, {known} known gaps, {} failed", cases.len(), failures.len());
+    println!(
+        "{file}: {pass}/{} passed, {known} known gaps, {} failed",
+        cases.len(),
+        failures.len()
+    );
     (pass, cases.len(), failures)
 }
 
 #[test]
 fn express_compiler_conformance() {
     let (_, _, failures) = run_suite("agent/express/compiler.yaml", run_compile);
-    assert!(failures.is_empty(), "{} compiler cases failed: {failures:?}", failures.len());
+    assert!(
+        failures.is_empty(),
+        "{} compiler cases failed: {failures:?}",
+        failures.len()
+    );
 }
 
 #[test]
 fn express_response_parser_conformance() {
     let (_, _, failures) = run_suite("agent/express/response_parser.yaml", run_response);
-    assert!(failures.is_empty(), "{} response parser cases failed: {failures:?}", failures.len());
+    assert!(
+        failures.is_empty(),
+        "{} response parser cases failed: {failures:?}",
+        failures.len()
+    );
 }

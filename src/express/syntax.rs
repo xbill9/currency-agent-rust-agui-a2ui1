@@ -156,7 +156,10 @@ impl<'a> Lexer<'a> {
     }
 
     fn byte_pos(&self, idx: usize) -> usize {
-        self.chars.get(idx).map(|(b, _)| *b).unwrap_or(self.src.len())
+        self.chars
+            .get(idx)
+            .map(|(b, _)| *b)
+            .unwrap_or(self.src.len())
     }
 
     fn rest(&self) -> &'a str {
@@ -166,7 +169,11 @@ impl<'a> Lexer<'a> {
     fn line_col(&self) -> (usize, usize) {
         let upto = &self.src[..self.byte_pos(self.i)];
         let line = upto.matches('\n').count() + 1;
-        let col = upto.rsplit('\n').next().map(|l| l.chars().count()).unwrap_or(0);
+        let col = upto
+            .rsplit('\n')
+            .next()
+            .map(|l| l.chars().count())
+            .unwrap_or(0);
         (line, col)
     }
 
@@ -267,27 +274,30 @@ impl<'a> Lexer<'a> {
         // Raw strings: r"""...""" and r"..." (longest match against identifier `r`).
         if (c == 'r' || c == 'R') && self.peek(1) == Some('"') {
             if rest[1..].starts_with("\"\"\"")
-                && let Some(end) = rest[4..].find("\"\"\"") {
-                    let body = rest[4..4 + end].to_string();
-                    self.advance_bytes(4 + end + 3);
-                    return Ok(Tok::Str(body));
-                }
+                && let Some(end) = rest[4..].find("\"\"\"")
+            {
+                let body = rest[4..4 + end].to_string();
+                self.advance_bytes(4 + end + 3);
+                return Ok(Tok::Str(body));
+            }
             let body_end = rest[2..].find(['"', '\r', '\n']);
             if let Some(e) = body_end
-                && rest[2 + e..].starts_with('"') {
-                    let body = rest[2..2 + e].to_string();
-                    self.advance_bytes(2 + e + 1);
-                    return Ok(Tok::Str(body));
-                }
+                && rest[2 + e..].starts_with('"')
+            {
+                let body = rest[2..2 + e].to_string();
+                self.advance_bytes(2 + e + 1);
+                return Ok(Tok::Str(body));
+            }
             // Falls through to an identifier `r`.
         }
         if c == '"' {
             if rest.starts_with("\"\"\"")
-                && let Some(len) = Self::scan_escaped(rest, 3, "\"\"\"") {
-                    let body = unescape(&rest[3..len - 3]);
-                    self.advance_bytes(len);
-                    return Ok(Tok::Str(body));
-                }
+                && let Some(len) = Self::scan_escaped(rest, 3, "\"\"\"")
+            {
+                let body = unescape(&rest[3..len - 3]);
+                self.advance_bytes(len);
+                return Ok(Tok::Str(body));
+            }
             if let Some(len) = Self::scan_escaped(rest, 1, "\"") {
                 let inner = rest[1..len - 1].trim_matches(['\r', '\n']);
                 let body = unescape(inner);
@@ -319,12 +329,13 @@ impl<'a> Lexer<'a> {
                 && (self.peek(1).is_some_and(|d| d.is_ascii_digit())
                     || (self.peek(1) == Some('.')
                         && self.peek(2).is_some_and(|d| d.is_ascii_digit())))))
-            && let Some(len) = scan_number(rest) {
-                let text = &rest[..len];
-                let n = parse_number(text)?;
-                self.advance_bytes(len);
-                return Ok(Tok::Num(n));
-            }
+            && let Some(len) = scan_number(rest)
+        {
+            let text = &rest[..len];
+            let n = parse_number(text)?;
+            self.advance_bytes(len);
+            return Ok(Tok::Num(n));
+        }
         if is_ident_start(c) {
             let name = self.ident_body();
             return Ok(match name.as_str() {
@@ -601,7 +612,9 @@ mod tests {
     fn parses_assignment_and_call() {
         let s = parse_program(r#"root = Text("Hi", variant="caption")"#).unwrap();
         assert_eq!(s.len(), 1);
-        let Stmt::Assign(name, Node::Call(c)) = &s[0] else { panic!() };
+        let Stmt::Assign(name, Node::Call(c)) = &s[0] else {
+            panic!()
+        };
         assert_eq!(name, "root");
         assert_eq!(c.name, "Text");
         assert_eq!(c.kwargs[0].0, "variant");
@@ -609,7 +622,13 @@ mod tests {
 
     #[test]
     fn numbers_match_json_forms() {
-        for (t, ok) in [(".5", true), ("1.", true), ("+3", true), ("1e-7", true), ("1e999", false)] {
+        for (t, ok) in [
+            (".5", true),
+            ("1.", true),
+            ("+3", true),
+            ("1e-7", true),
+            ("1e999", false),
+        ] {
             assert_eq!(parse_program(&format!("x = {t}")).is_ok(), ok, "{t}");
         }
     }

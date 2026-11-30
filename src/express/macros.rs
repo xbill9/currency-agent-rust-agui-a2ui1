@@ -96,7 +96,10 @@ impl MacroExpander {
             props.insert("component".into(), json!({"const": m.name}));
             let mut required = vec![json!("component")];
             for p in &m.params {
-                props.insert(p.name.into(), json!({"type": p.json_type, "description": p.description}));
+                props.insert(
+                    p.name.into(),
+                    json!({"type": p.json_type, "description": p.description}),
+                );
                 if p.required {
                     required.push(json!(p.name));
                 }
@@ -125,7 +128,9 @@ impl MacroExpander {
         let mut out = Vec::with_capacity(messages.len());
         for mut msg in messages {
             for op in ["createSurface", "updateComponents"] {
-                if let Some(Value::Array(comps)) = msg.get_mut(op).and_then(|b| b.get_mut("components")) {
+                if let Some(Value::Array(comps)) =
+                    msg.get_mut(op).and_then(|b| b.get_mut("components"))
+                {
                     let mut expanded = Vec::with_capacity(comps.len());
                     for comp in comps.drain(..) {
                         let name = comp["component"].as_str().unwrap_or_default().to_string();
@@ -151,7 +156,9 @@ impl MacroExpander {
                                     .map(|(k, v)| (k.clone(), v.clone()))
                                     .collect();
                                 let tree = (m.expand)(&args).map_err(|e| {
-                                    ExpressError::Validation(format!("Macro {name}({id}) failed: {e}"))
+                                    ExpressError::Validation(format!(
+                                        "Macro {name}({id}) failed: {e}"
+                                    ))
                                 })?;
                                 let start = expanded.len();
                                 flatten(&tree, &id, &id, &mut HashMap::new(), &mut expanded);
@@ -239,7 +246,13 @@ fn apply_envelope_fields(comp: &Value, root: &mut Map<String, Value>, declared: 
 }
 
 /// Post-order flattening: children first, the macro's root takes `id`.
-fn flatten(node: &UiNode, id: &str, instance: &str, counters: &mut HashMap<String, usize>, out: &mut Vec<Value>) {
+fn flatten(
+    node: &UiNode,
+    id: &str,
+    instance: &str,
+    counters: &mut HashMap<String, usize>,
+    out: &mut Vec<Value>,
+) {
     let mut obj = Map::new();
     let child_id = |n: &UiNode, counters: &mut HashMap<String, usize>| {
         let key = n.component.to_lowercase();
@@ -283,13 +296,19 @@ pub fn check_transport(messages: &[Value], catalogs: &[Catalog]) -> Result<(), E
     let err = |m: String| ExpressError::Validation(m);
     for msg in messages {
         for op in ["createSurface", "updateComponents"] {
-            let Some(comps) = msg.get(op).and_then(|b| b.get("components")).and_then(|c| c.as_array()) else {
+            let Some(comps) = msg
+                .get(op)
+                .and_then(|b| b.get("components"))
+                .and_then(|c| c.as_array())
+            else {
                 continue;
             };
             let ids: HashSet<&str> = comps.iter().filter_map(|c| c["id"].as_str()).collect();
             for c in comps {
                 let name = c["component"].as_str().unwrap_or_default();
-                let custom = |cat: &Catalog, k: &str| cat.custom_envelope(name).is_some_and(|s| s.contains(k));
+                let custom = |cat: &Catalog, k: &str| {
+                    cat.custom_envelope(name).is_some_and(|s| s.contains(k))
+                };
                 // `@catalogId` wins; a bare `catalogId` is the legacy key.
                 let named = c
                     .get("@catalogId")
@@ -300,14 +319,27 @@ pub fn check_transport(messages: &[Value], catalogs: &[Catalog]) -> Result<(), E
                     None if catalogs.len() == 1 => catalogs.first(),
                     None => None,
                 }
-                .ok_or_else(|| err(format!("Component '{name}' names no catalog the renderer implements.")))?;
+                .ok_or_else(|| {
+                    err(format!(
+                        "Component '{name}' names no catalog the renderer implements."
+                    ))
+                })?;
                 if !cat.defines_component(name) {
-                    return Err(err(format!("Catalog '{}' does not define '{name}'.", cat.catalog_id)));
+                    return Err(err(format!(
+                        "Catalog '{}' does not define '{name}'.",
+                        cat.catalog_id
+                    )));
                 }
                 let props = cat.component_properties(name);
                 for req in cat.component_required(name) {
-                    if req != "component" && req != "checks" && req != "@checks" && c.get(req).is_none() {
-                        return Err(err(format!("Component '{name}' is missing required '{req}'.")));
+                    if req != "component"
+                        && req != "checks"
+                        && req != "@checks"
+                        && c.get(req).is_none()
+                    {
+                        return Err(err(format!(
+                            "Component '{name}' is missing required '{req}'."
+                        )));
                     }
                 }
                 for (k, v) in c.as_object().unwrap() {
@@ -322,21 +354,29 @@ pub fn check_transport(messages: &[Value], catalogs: &[Catalog]) -> Result<(), E
                         continue;
                     }
                     if !props.iter().any(|p| p == k) {
-                        return Err(err(format!("Component '{name}' has undeclared property '{k}'.")));
+                        return Err(err(format!(
+                            "Component '{name}' has undeclared property '{k}'."
+                        )));
                     }
                     if k == "child"
                         && let Some(r) = v.as_str()
-                            && !ids.contains(r) {
-                                return Err(err(format!("Component '{name}' child '{r}' does not exist.")));
-                            }
+                        && !ids.contains(r)
+                    {
+                        return Err(err(format!(
+                            "Component '{name}' child '{r}' does not exist."
+                        )));
+                    }
                     if k == "children"
-                        && let Some(list) = v.as_array() {
-                            for r in list.iter().filter_map(|r| r.as_str()) {
-                                if !ids.contains(r) {
-                                    return Err(err(format!("Component '{name}' child '{r}' does not exist.")));
-                                }
+                        && let Some(list) = v.as_array()
+                    {
+                        for r in list.iter().filter_map(|r| r.as_str()) {
+                            if !ids.contains(r) {
+                                return Err(err(format!(
+                                    "Component '{name}' child '{r}' does not exist."
+                                )));
                             }
                         }
+                    }
                 }
             }
         }

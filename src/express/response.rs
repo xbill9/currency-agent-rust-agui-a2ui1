@@ -8,10 +8,14 @@ use fancy_regex::Regex;
 use serde_json::Value;
 use std::sync::LazyLock;
 
-static LEADING_FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^```[a-zA-Z0-9_-]*\s*").unwrap());
-static TRAILING_FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\s*```[a-zA-Z0-9_-]*$").unwrap());
-static OPEN_FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^[ \t]*```[a-zA-Z0-9_-]*[ \t]*\r?\n?").unwrap());
-static CLOSING_FENCE_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\r?\n?[ \t]*```[ \t]*\r?\n?$").unwrap());
+static LEADING_FENCE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^```[a-zA-Z0-9_-]*\s*").unwrap());
+static TRAILING_FENCE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\s*```[a-zA-Z0-9_-]*$").unwrap());
+static OPEN_FENCE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^[ \t]*```[a-zA-Z0-9_-]*[ \t]*\r?\n?").unwrap());
+static CLOSING_FENCE_END: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\r?\n?[ \t]*```[ \t]*\r?\n?$").unwrap());
 static PAYLOAD_START: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^[ \t]*(?:surface\s*\(|deleteSurface\s*\(|\$[a-zA-Z0-9_/]*\s*=(?!=)|[a-zA-Z_][a-zA-Z0-9_]*\s*=(?!=))").unwrap()
 });
@@ -35,7 +39,10 @@ pub enum Part {
 }
 
 fn find_from(re: &Regex, s: &str, at: usize) -> Option<(usize, usize)> {
-    re.find_from_pos(s, at).ok().flatten().map(|m| (m.start(), m.end()))
+    re.find_from_pos(s, at)
+        .ok()
+        .flatten()
+        .map(|m| (m.start(), m.end()))
 }
 
 /// Matches `re` anchored at `i` within `s[..end]`.
@@ -59,7 +66,11 @@ fn clean_markdown(text: &str) -> String {
     let t = sub_once(&LEADING_FENCE, t);
     let t = sub_once(&TRAILING_FENCE, &t);
     let t = t.trim().to_string();
-    if t.trim_matches('`').is_empty() { String::new() } else { t }
+    if t.trim_matches('`').is_empty() {
+        String::new()
+    } else {
+        t
+    }
 }
 
 fn clean_raw(text: &str) -> String {
@@ -80,7 +91,12 @@ fn next_char_len(s: &str, i: usize) -> usize {
 /// Scans `[start, end)` for the closing tag outside strings and block comments.
 fn scan_block(content: &str, start: usize, end: usize) -> Option<(usize, usize)> {
     #[derive(PartialEq)]
-    enum St { Code, Str, Line, Block }
+    enum St {
+        Code,
+        Str,
+        Line,
+        Block,
+    }
     let mut i = start;
     let mut st = St::Code;
     let mut triple = false;
@@ -106,7 +122,10 @@ fn scan_block(content: &str, start: usize, end: usize) -> Option<(usize, usize)>
                     st = St::Block;
                     continue;
                 }
-                if let Some(cm) = SINGLE_LINE_COMMENTS.iter().find(|cm| content[i..].starts_with(**cm)) {
+                if let Some(cm) = SINGLE_LINE_COMMENTS
+                    .iter()
+                    .find(|cm| content[i..].starts_with(**cm))
+                {
                     i += cm.len();
                     st = St::Line;
                     continue;
@@ -156,7 +175,12 @@ fn scan_block(content: &str, start: usize, end: usize) -> Option<(usize, usize)>
     None
 }
 
-fn try_recover_unmatched_close(parts: &mut Vec<RawPart>, content: &str, start: usize, search_end: usize) -> Option<usize> {
+fn try_recover_unmatched_close(
+    parts: &mut Vec<RawPart>,
+    content: &str,
+    start: usize,
+    search_end: usize,
+) -> Option<usize> {
     let seg = &content[start..search_end];
     find_from(&CLOSE_TAG, seg, 0)?;
     let fences: Vec<(usize, usize)> = OPEN_FENCE
@@ -168,7 +192,9 @@ fn try_recover_unmatched_close(parts: &mut Vec<RawPart>, content: &str, start: u
     while idx < fences.len() {
         let (fs, fe) = fences[idx];
         idx += 2;
-        let Some((cs, ce)) = scan_block(seg, fe, seg.len()) else { continue };
+        let Some((cs, ce)) = scan_block(seg, fe, seg.len()) else {
+            continue;
+        };
         let body = &seg[fe..cs];
         let stripped = sub_once(&CLOSING_FENCE_END, body);
         if find_from(&OPEN_FENCE, &stripped, 0).is_some() {
@@ -179,7 +205,10 @@ fn try_recover_unmatched_close(parts: &mut Vec<RawPart>, content: &str, start: u
             continue;
         }
         add_text(parts, &seg[..fs]);
-        parts.push(RawPart::A2ui { raw, is_final: true });
+        parts.push(RawPart::A2ui {
+            raw,
+            is_final: true,
+        });
         return Some(start + ce);
     }
     let mut search_from = 0;
@@ -198,7 +227,10 @@ fn try_recover_unmatched_close(parts: &mut Vec<RawPart>, content: &str, start: u
         return None;
     }
     add_text(parts, &seg[..ss]);
-    parts.push(RawPart::A2ui { raw, is_final: true });
+    parts.push(RawPart::A2ui {
+        raw,
+        is_final: true,
+    });
     Some(start + ce)
 }
 
@@ -211,21 +243,29 @@ pub fn unwrap(content: &str) -> Vec<RawPart> {
     while i < n {
         let open = find_from(&OPEN_TAG, content, i);
         let search_end = open.map(|(s, _)| s).unwrap_or(n);
-        if !recovered && search_end > i
-            && let Some(next) = try_recover_unmatched_close(&mut parts, content, i, search_end) {
-                recovered = true;
-                i = next;
-                continue;
-            }
+        if !recovered
+            && search_end > i
+            && let Some(next) = try_recover_unmatched_close(&mut parts, content, i, search_end)
+        {
+            recovered = true;
+            i = next;
+            continue;
+        }
         let Some((os, oe)) = open else { break };
         add_text(&mut parts, &content[i..os]);
         match scan_block(content, oe, n) {
             None => {
-                parts.push(RawPart::A2ui { raw: clean_raw(&content[oe..]), is_final: false });
+                parts.push(RawPart::A2ui {
+                    raw: clean_raw(&content[oe..]),
+                    is_final: false,
+                });
                 return parts;
             }
             Some((cs, ce)) => {
-                parts.push(RawPart::A2ui { raw: clean_raw(&content[oe..cs]), is_final: true });
+                parts.push(RawPart::A2ui {
+                    raw: clean_raw(&content[oe..cs]),
+                    is_final: true,
+                });
                 i = ce;
             }
         }
@@ -257,7 +297,12 @@ pub fn has_format_content(content: &str, complete: bool) -> bool {
 }
 
 /// Unwraps a response and compiles each block it finds.
-pub fn parse_response(compiler: &Compiler, content: &str, wrapped: bool, surface_id: &str) -> Result<Vec<Part>, ExpressError> {
+pub fn parse_response(
+    compiler: &Compiler,
+    content: &str,
+    wrapped: bool,
+    surface_id: &str,
+) -> Result<Vec<Part>, ExpressError> {
     if !wrapped {
         return Ok(vec![Part::A2ui(compiler.compile(content, surface_id)?)]);
     }

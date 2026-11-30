@@ -87,7 +87,9 @@ fn is_terminal(state: &str) -> bool {
 }
 
 fn now() -> String {
-    chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+    chrono::Utc::now()
+        .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+        .to_string()
 }
 
 // ---------- Agent card ----------
@@ -99,7 +101,9 @@ fn base_url(headers: &HeaderMap) -> String {
     }
     let h = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     let proto = h("x-forwarded-proto").unwrap_or("http");
-    let host = h("x-forwarded-host").or_else(|| h("host")).unwrap_or("localhost:10000");
+    let host = h("x-forwarded-host")
+        .or_else(|| h("host"))
+        .unwrap_or("localhost:10000");
     format!("{proto}://{host}")
 }
 
@@ -158,7 +162,12 @@ fn a2a_error(code: i64, reason: &str, message: &str, metadata: Value) -> Value {
 }
 
 fn task_not_found(id: &str) -> Value {
-    a2a_error(-32001, "TASK_NOT_FOUND", "Task not found", json!({ "taskId": id }))
+    a2a_error(
+        -32001,
+        "TASK_NOT_FOUND",
+        "Task not found",
+        json!({ "taskId": id }),
+    )
 }
 
 fn unsupported(message: &str) -> Value {
@@ -184,7 +193,10 @@ fn json_response(id: Value, result: Result<Value, Value>, a2ui_used: bool) -> Re
         Err(e) => json!({ "jsonrpc": "2.0", "id": id, "error": e }),
     };
     let mut headers = HeaderMap::new();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/json"),
+    );
     if a2ui_used {
         headers.insert("a2a-extensions", HeaderValue::from_static(A2UI_EXTENSION));
     }
@@ -198,9 +210,15 @@ fn sse_frame(id: &Value, result: Value) -> Bytes {
     ))
 }
 
-fn sse_response(rx: tokio::sync::mpsc::Receiver<Result<Bytes, std::convert::Infallible>>, a2ui: bool) -> Response {
+fn sse_response(
+    rx: tokio::sync::mpsc::Receiver<Result<Bytes, std::convert::Infallible>>,
+    a2ui: bool,
+) -> Response {
     let mut headers = HeaderMap::new();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/event-stream"),
+    );
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     if a2ui {
         headers.insert("a2a-extensions", HeaderValue::from_static(A2UI_EXTENSION));
@@ -213,7 +231,11 @@ fn sse_response(rx: tokio::sync::mpsc::Receiver<Result<Bytes, std::convert::Infa
 
 /// The renderer offers A2UI 1.0 for this turn (extension §"Capability scoping").
 fn renderer_offers_a2ui(message: &Value) -> bool {
-    let has = |meta: &Value| meta.get("a2uiRendererCapabilities").and_then(|c| c.get("1.0")).is_some();
+    let has = |meta: &Value| {
+        meta.get("a2uiRendererCapabilities")
+            .and_then(|c| c.get("1.0"))
+            .is_some()
+    };
     has(&message["metadata"])
         || message["parts"]
             .as_array()
@@ -236,25 +258,42 @@ fn message_text(message: &Value) -> String {
                     out.push("[A2UI view shown to the user]".to_string());
                 } else {
                     // A renderer action, e.g. a button press on an earlier view.
-                    out.push(format!("A2UI action from the user's view: {}", part["data"]));
+                    out.push(format!(
+                        "A2UI action from the user's view: {}",
+                        part["data"]
+                    ));
                 }
             } else {
                 out.push(format!("Data: {}", part["data"]));
             }
         } else if part.get("url").is_some() || part.get("raw").is_some() {
             let name = part["filename"].as_str().unwrap_or("file");
-            out.push(format!("[Attached {name}; files are not read by this agent]"));
+            out.push(format!(
+                "[Attached {name}; files are not read by this agent]"
+            ));
         }
     }
     out.join("\n")
 }
 
 fn to_turn(message: &Value) -> Turn {
-    let role = if message["role"] == "ROLE_AGENT" { "agent" } else { "user" };
+    let role = if message["role"] == "ROLE_AGENT" {
+        "agent"
+    } else {
+        "user"
+    };
     Turn {
         role: role.to_string(),
-        parts: vec![TurnPart { kind: "text".to_string(), text: message_text(message), data: None, metadata: None }],
-        message_id: message["messageId"].as_str().unwrap_or_default().to_string(),
+        parts: vec![TurnPart {
+            kind: "text".to_string(),
+            text: message_text(message),
+            data: None,
+            metadata: None,
+        }],
+        message_id: message["messageId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
         context_id: message["contextId"].as_str().map(String::from),
         task_id: message["taskId"].as_str().map(String::from),
     }
@@ -350,7 +389,9 @@ struct Prepared {
 
 /// Validates SendMessageRequest params and creates the WORKING task.
 async fn prepare(state: &Arc<AppState>, params: &Value) -> Result<Prepared, Value> {
-    let message = params.get("message").ok_or_else(|| rpc_error(-32602, "Missing params.message"))?;
+    let message = params
+        .get("message")
+        .ok_or_else(|| rpc_error(-32602, "Missing params.message"))?;
     let message_id = message["messageId"].as_str().filter(|s| !s.is_empty());
     if message_id.is_none() {
         return Err(rpc_error(-32602, "message.messageId is required"));
@@ -360,7 +401,12 @@ async fn prepare(state: &Arc<AppState>, params: &Value) -> Result<Prepared, Valu
     }
     match message["role"].as_str() {
         Some("ROLE_USER") => {}
-        Some(other) => return Err(rpc_error(-32602, &format!("message.role must be ROLE_USER, got {other}"))),
+        Some(other) => {
+            return Err(rpc_error(
+                -32602,
+                &format!("message.role must be ROLE_USER, got {other}"),
+            ));
+        }
         None => return Err(rpc_error(-32602, "message.role is required")),
     }
 
@@ -369,9 +415,15 @@ async fn prepare(state: &Arc<AppState>, params: &Value) -> Result<Prepared, Valu
         match store.tasks.get(task_id) {
             None => return Err(task_not_found(task_id)),
             Some(t) if is_terminal(t["status"]["state"].as_str().unwrap_or_default()) => {
-                return Err(unsupported("The task is in a terminal state and cannot accept further messages"));
+                return Err(unsupported(
+                    "The task is in a terminal state and cannot accept further messages",
+                ));
             }
-            Some(_) => return Err(unsupported("The task is still running; wait for it to finish")),
+            Some(_) => {
+                return Err(unsupported(
+                    "The task is still running; wait for it to finish",
+                ));
+            }
         }
     }
     let context_id = message["contextId"]
@@ -403,7 +455,11 @@ async fn prepare(state: &Arc<AppState>, params: &Value) -> Result<Prepared, Valu
         "history": [user_msg]
     });
     store.insert(task.clone());
-    Ok(Prepared { task, turns, a2ui: renderer_offers_a2ui(message) })
+    Ok(Prepared {
+        task,
+        turns,
+        a2ui: renderer_offers_a2ui(message),
+    })
 }
 
 /// Calls the model and records the finished task (unless it was canceled).
@@ -430,7 +486,11 @@ async fn complete(state: &Arc<AppState>, p: &Prepared) -> (Value, Value) {
     });
 
     let mut store = state.a2a.write().await;
-    let mut task = store.tasks.get(task_id).cloned().unwrap_or_else(|| p.task.clone());
+    let mut task = store
+        .tasks
+        .get(task_id)
+        .cloned()
+        .unwrap_or_else(|| p.task.clone());
     if task["status"]["state"] == CANCELED {
         return (task, artifact);
     }
@@ -450,7 +510,11 @@ async fn complete(state: &Arc<AppState>, p: &Prepared) -> (Value, Value) {
 pub async fn handle(state: Arc<AppState>, request: Value) -> Response {
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     if request["jsonrpc"] != "2.0" || !request["method"].is_string() {
-        return json_response(id, Err(rpc_error(-32600, "Invalid JSON-RPC 2.0 request")), false);
+        return json_response(
+            id,
+            Err(rpc_error(-32600, "Invalid JSON-RPC 2.0 request")),
+            false,
+        );
     }
     let method = request["method"].as_str().unwrap().to_string();
     let params = request.get("params").cloned().unwrap_or(json!({}));
@@ -468,15 +532,29 @@ pub async fn handle(state: Arc<AppState>, request: Value) -> Response {
         | "ListTaskPushNotificationConfigs"
         | "DeleteTaskPushNotificationConfig" => json_response(
             id,
-            Err(a2a_error(-32003, "PUSH_NOTIFICATION_NOT_SUPPORTED", "Push notifications are not supported", json!({}))),
+            Err(a2a_error(
+                -32003,
+                "PUSH_NOTIFICATION_NOT_SUPPORTED",
+                "Push notifications are not supported",
+                json!({}),
+            )),
             false,
         ),
         "GetExtendedAgentCard" => json_response(
             id,
-            Err(a2a_error(-32007, "EXTENDED_AGENT_CARD_NOT_CONFIGURED", "No extended agent card is configured", json!({}))),
+            Err(a2a_error(
+                -32007,
+                "EXTENDED_AGENT_CARD_NOT_CONFIGURED",
+                "No extended agent card is configured",
+                json!({}),
+            )),
             false,
         ),
-        _ => json_response(id, Err(rpc_error(-32601, &format!("Method not found: {method}"))), false),
+        _ => json_response(
+            id,
+            Err(rpc_error(-32601, &format!("Method not found: {method}"))),
+            false,
+        ),
     }
 }
 
@@ -492,10 +570,18 @@ async fn send_message(state: Arc<AppState>, id: Value, params: Value) -> Respons
         tokio::spawn(async move {
             complete(&st, &p).await;
         });
-        return json_response(id, Ok(json!({ "task": trim_history(task, history_length) })), false);
+        return json_response(
+            id,
+            Ok(json!({ "task": trim_history(task, history_length) })),
+            false,
+        );
     }
     let (task, _) = complete(&state, &p).await;
-    json_response(id, Ok(json!({ "task": trim_history(task, history_length) })), p.a2ui)
+    json_response(
+        id,
+        Ok(json!({ "task": trim_history(task, history_length) })),
+        p.a2ui,
+    )
 }
 
 async fn send_streaming(state: Arc<AppState>, id: Value, params: Value) -> Response {
@@ -529,9 +615,12 @@ async fn emit_finish(
             .await;
     }
     let _ = tx
-        .send(Ok(sse_frame(id, json!({ "statusUpdate": {
-            "taskId": task_id, "contextId": context_id, "status": task["status"]
-        }}))))
+        .send(Ok(sse_frame(
+            id,
+            json!({ "statusUpdate": {
+                "taskId": task_id, "contextId": context_id, "status": task["status"]
+            }}),
+        )))
         .await;
 }
 
@@ -541,7 +630,11 @@ async fn get_task(state: Arc<AppState>, id: Value, params: Value) -> Response {
     };
     let store = state.a2a.read().await;
     match store.tasks.get(task_id) {
-        Some(t) => json_response(id, Ok(trim_history(t.clone(), params["historyLength"].as_i64())), false),
+        Some(t) => json_response(
+            id,
+            Ok(trim_history(t.clone(), params["historyLength"].as_i64())),
+            false,
+        ),
         None => json_response(id, Err(task_not_found(task_id)), false),
     }
 }
@@ -563,8 +656,16 @@ async fn list_tasks(state: Arc<AppState>, id: Value, params: Value) -> Response 
         .iter()
         .rev()
         .filter_map(|tid| store.tasks.get(tid))
-        .filter(|t| params["contextId"].as_str().is_none_or(|c| t["contextId"] == c))
-        .filter(|t| params["status"].as_str().is_none_or(|s| t["status"]["state"] == s))
+        .filter(|t| {
+            params["contextId"]
+                .as_str()
+                .is_none_or(|c| t["contextId"] == c)
+        })
+        .filter(|t| {
+            params["status"]
+                .as_str()
+                .is_none_or(|s| t["status"]["state"] == s)
+        })
         .cloned()
         .collect();
     let total = matching.len();
@@ -579,10 +680,16 @@ async fn list_tasks(state: Arc<AppState>, id: Value, params: Value) -> Response 
             trim_history(t, params["historyLength"].as_i64())
         })
         .collect();
-    let next = if offset + tasks.len() < total { (offset + tasks.len()).to_string() } else { String::new() };
+    let next = if offset + tasks.len() < total {
+        (offset + tasks.len()).to_string()
+    } else {
+        String::new()
+    };
     json_response(
         id,
-        Ok(json!({ "tasks": tasks, "nextPageToken": next, "pageSize": page_size, "totalSize": total })),
+        Ok(
+            json!({ "tasks": tasks, "nextPageToken": next, "pageSize": page_size, "totalSize": total }),
+        ),
         false,
     )
 }
@@ -598,7 +705,12 @@ async fn cancel_task(state: Arc<AppState>, id: Value, params: Value) -> Response
     if is_terminal(task["status"]["state"].as_str().unwrap_or_default()) {
         return json_response(
             id,
-            Err(a2a_error(-32002, "TASK_NOT_CANCELABLE", "The task is already in a terminal state", json!({ "taskId": task_id }))),
+            Err(a2a_error(
+                -32002,
+                "TASK_NOT_CANCELABLE",
+                "The task is already in a terminal state",
+                json!({ "taskId": task_id }),
+            )),
             false,
         );
     }
@@ -614,7 +726,11 @@ async fn subscribe(state: Arc<AppState>, id: Value, params: Value) -> Response {
     let first = match state.a2a.read().await.tasks.get(&task_id).cloned() {
         None => return json_response(id, Err(task_not_found(&task_id)), false),
         Some(t) if is_terminal(t["status"]["state"].as_str().unwrap_or_default()) => {
-            return json_response(id, Err(unsupported("The task is in a terminal state")), false);
+            return json_response(
+                id,
+                Err(unsupported("The task is in a terminal state")),
+                false,
+            );
         }
         Some(t) => t,
     };
@@ -623,7 +739,9 @@ async fn subscribe(state: Arc<AppState>, id: Value, params: Value) -> Response {
         let _ = tx.send(Ok(sse_frame(&id, json!({ "task": first })))).await;
         loop {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-            let Some(t) = state.a2a.read().await.tasks.get(&task_id).cloned() else { return };
+            let Some(t) = state.a2a.read().await.tasks.get(&task_id).cloned() else {
+                return;
+            };
             if is_terminal(t["status"]["state"].as_str().unwrap_or_default()) {
                 let artifact = t["artifacts"].get(0).cloned().unwrap_or(Value::Null);
                 emit_finish(&tx, &id, &t, artifact).await;
@@ -668,7 +786,8 @@ mod tests {
     #[test]
     fn renderer_capabilities_are_read_from_message_metadata() {
         let with = json!({"metadata": {"a2uiRendererCapabilities": {"1.0": {"supportedCatalogIds": []}}}, "parts": []});
-        let other_version = json!({"metadata": {"a2uiRendererCapabilities": {"0.9": {}}}, "parts": []});
+        let other_version =
+            json!({"metadata": {"a2uiRendererCapabilities": {"0.9": {}}}, "parts": []});
         assert!(renderer_offers_a2ui(&with));
         assert!(!renderer_offers_a2ui(&other_version));
         assert!(!renderer_offers_a2ui(&json!({"parts": [{"text": "hi"}]})));

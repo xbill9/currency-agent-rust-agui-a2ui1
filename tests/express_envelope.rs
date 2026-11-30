@@ -62,8 +62,14 @@ fn custom_checks_property_is_an_ordinary_parameter() {
 
 #[test]
 fn custom_required_checks_property_must_be_given() {
-    let err = Compiler::new(vec![catalog()]).compile(r#"root = Note("hi")"#, "main").unwrap_err();
-    assert!(err.to_string().contains("missing required property 'checks'"), "{err}");
+    let err = Compiler::new(vec![catalog()])
+        .compile(r#"root = Note("hi")"#, "main")
+        .unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("missing required property 'checks'"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -81,17 +87,24 @@ fn expander() -> MacroExpander {
     MacroExpander::new(vec![Macro {
         name: "Demo",
         description: "demo",
-        params: vec![MacroParam { name: "label", json_type: "string", description: "", required: false }],
+        params: vec![MacroParam {
+            name: "label",
+            json_type: "string",
+            description: "",
+            required: false,
+        }],
         expand: demo,
     }])
 }
 
 #[test]
 fn macro_root_takes_instance_envelope_and_at_catalog_id() {
-    let msgs = vec![json!({"version": "1.0", "createSurface": {"surfaceId": "main", "components": [{
-        "id": "root", "component": "Demo", "@catalogId": "https://a2ui.org/catalogs/macros",
-        "label": "l", "@accessibility": {"label": "Demo"}, "checks": [{"message": "legacy"}]
-    }]}})];
+    let msgs = vec![
+        json!({"version": "1.0", "createSurface": {"surfaceId": "main", "components": [{
+            "id": "root", "component": "Demo", "@catalogId": "https://a2ui.org/catalogs/macros",
+            "label": "l", "@accessibility": {"label": "Demo"}, "checks": [{"message": "legacy"}]
+        }]}}),
+    ];
     let out = expander().expand(msgs).unwrap();
     let root = &out[0]["createSurface"]["components"][0];
     assert_eq!(root["@catalogId"], "basic");
@@ -103,7 +116,9 @@ fn macro_root_takes_instance_envelope_and_at_catalog_id() {
 #[test]
 fn macro_instance_with_legacy_bare_catalog_id_of_another_catalog_is_kept() {
     let comp = json!({"id": "root", "component": "Demo", "catalogId": "other"});
-    let msgs = vec![json!({"version": "1.0", "createSurface": {"surfaceId": "main", "components": [comp.clone()]}})];
+    let msgs = vec![
+        json!({"version": "1.0", "createSurface": {"surfaceId": "main", "components": [comp.clone()]}}),
+    ];
     let out = expander().expand(msgs).unwrap();
     assert_eq!(out[0]["createSurface"]["components"][0], comp);
 }
